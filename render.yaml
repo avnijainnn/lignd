@@ -1,0 +1,46 @@
+# One-click hosting on Render (render.com): New → Blueprint → point at this repository.
+# Creates the database, the web service and the worker. Then set the secrets marked sync:false in the dashboard,
+# add your domain (e.g. app.lignd.com) to the web service, and set LIGND_PUBLIC_URL to it. Full guide: DEPLOY.md.
+databases:
+  - name: lignd-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+
+envVarGroups:
+  - name: lignd-shared
+    envVars:
+      - {key: LIGND_ENV, value: production}
+      - {key: LIGND_DEMO_MODE, value: "false"}
+      - {key: LIGND_INLINE_WORKER, value: "false"}
+      - {key: LIGND_SESSION_HTTPS_ONLY, value: "true"}
+      - {key: LIGND_SECRET_KEY, generateValue: true}
+      - {key: LIGND_PUBLIC_URL, sync: false}            # https://app.lignd.com
+      - {key: LIGND_WORKER_ALERT_EMAIL, sync: false}
+      - {key: LIGND_SMTP_URL, sync: false}              # smtp://USER:PASS@smtp.postmarkapp.com:587
+      - {key: LIGND_MAIL_FROM, sync: false}             # Lignd <hello@lignd.com>
+      - {key: LIGND_STRIPE_SECRET_KEY, sync: false}
+      - {key: LIGND_STRIPE_PRICE_ID, sync: false}
+      - {key: LIGND_STRIPE_WEBHOOK_SECRET, sync: false}
+      - {key: LIGND_PRICE_PER_LOCATION, value: "49"}
+      - {key: LIGND_TRIAL_DAYS, value: "14"}
+
+services:
+  - type: web
+    name: lignd-web
+    runtime: docker
+    plan: starter
+    healthCheckPath: /live
+    envVars:
+      - fromGroup: lignd-shared
+      - key: DATABASE_URL
+        fromDatabase: {name: lignd-db, property: connectionString}
+  - type: worker
+    name: lignd-worker
+    runtime: docker
+    plan: starter
+    dockerCommand: python -m app.worker
+    envVars:
+      - fromGroup: lignd-shared
+      - {key: LIGND_SEED_ON_START, value: "false"}
+      - key: DATABASE_URL
+        fromDatabase: {name: lignd-db, property: connectionString}

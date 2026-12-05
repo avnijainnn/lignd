@@ -1,0 +1,179 @@
+{% extends "base.html" %}{% block title %}Set up Lignd{% endblock %}
+{% block main %}
+{% macro checklist(progress) %}
+<div class="card flat" style="margin-bottom:16px"><div class="row between"><b>Setup: {{ progress.done }} of {{ progress.total }} done</b>
+  <a class="link" href="/dashboard">Skip to dashboard</a></div>
+  <ol class="setup-steps">{% for s in progress.steps %}<li class="{{ 'done' if s.done }}"><a href="{{ s.href }}">{{ '✓' if s.done else loop.index }}</a> {{ s.title }}</li>{% endfor %}</ol></div>
+{% endmacro %}
+
+{% if view == 'home' %}
+<div class="top"><div><div class="eyebrow">Step 1 of 3 · connect</div><h1>Which voice platform runs your agents?</h1>
+<p class="lede">Pick one to get exact steps for it. You can add more platforms later in Settings.</p></div></div>
+{{ checklist(progress) }}
+<div class="grid g3 platform-grid">
+{% for k in order %}{% set p = platforms[k] %}
+  <a class="card platform {{ 'on' if agency.platform == k }}" href="/setup/platform/{{ k }}"><b>{{ p.label }}</b><span class="muted">{{ p.summary }}</span>
+  {% if p.alt %}<span class="faint" style="font-size:12.5px">No API key? Try one agent with a trial link.</span>{% endif %}</a>
+{% endfor %}
+</div>
+<div class="card" style="margin-top:16px"><div class="row between" style="align-items:flex-start"><div><h3 style="margin:0">Not ready to connect anything?</h3>
+<p class="muted" style="margin-top:6px;max-width:70ch">Give Lignd only your agent's phone number. Our test caller rings it with set scenarios and shows where it
+asked for things it shouldn't, quoted wrong prices or failed to hand over.</p></div>
+<a class="btn" href="/try">Run a phone test</a></div></div>
+
+{% elif view == 'platform' %}
+<div class="top"><div><div class="eyebrow"><a href="/setup">All platforms</a> · {{ info.label }}</div><h1>Connect {{ info.label }}</h1>
+<p class="lede">{{ info.summary }}</p></div></div>
+{{ checklist(progress) }}
+<div class="grid g2">
+  <div class="card"><h3>Steps</h3>
+    <ol class="howto">{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ol>
+    {% if cur %}
+      <div class="kv" style="margin-top:14px"><label>Webhook URL</label><div class="row"><code class="mono wrap">{{ url }}</code><button class="btn ghost sm" type="button" data-copy="{{ url }}">Copy</button></div></div>
+      {% if secret %}<div class="kv"><label>Secret</label><div class="row"><code class="mono wrap">{{ secret }}</code><button class="btn ghost sm" type="button" data-copy="{{ secret }}">Copy</button></div></div>{% endif %}
+      {% if cur.expires_at %}<p class="faint" style="font-size:12.5px">This trial link expires {{ cur.expires_at|ago }}.</p>{% endif %}
+    {% endif %}
+    {% if u.role != 'owner' %}<p class="faint" style="margin-top:14px">Only an agency owner can connect platforms.</p>{% else %}
+    <form method="post" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if info.secret == 'platform' %}
+        <label>{{ 'Retell API key' if p == 'retell' else 'Secret from ' ~ info.label }}</label>
+        <input type="password" name="secret" autocomplete="off" required placeholder="{{ 'Saved. Paste a new one to replace it.' if cur else '' }}">
+        <button class="btn" style="margin-top:10px">{{ 'Replace' if cur else 'Save and connect' }}</button>
+      {% else %}
+        <button class="btn">{{ 'Create a new secret' if cur else 'Connect: create my URL and secret' }}</button>
+        {% if cur %}<span class="faint" style="font-size:12.5px;margin-left:8px">Creating a new one stops the old one working.</span>{% endif %}
+      {% endif %}
+    </form>{% endif %}
+    {% if info.alt %}<p style="margin-top:14px"><a href="/setup/platform/{{ info.alt }}">No API key handy? Try one agent with a trial link →</a></p>{% endif %}
+  </div>
+  <div class="card"><h3>What Lignd has received</h3>
+    <div id="live">{% include "_delivery.html" %}</div>
+    <p style="margin-top:14px"><a class="btn {{ '' if cur else 'ghost' }}" href="/setup/client">Next: add the client this agent answers for →</a></p>
+  </div>
+</div>
+
+{% elif view == 'client' %}
+<div class="top"><div><div class="eyebrow">Step 2 of 3 · first client</div><h1>Add the business this agent answers for</h1>
+<p class="lede">One client per location. You can add its calendar and rules right after the first call arrives.</p></div></div>
+{{ checklist(progress) }}
+<div class="card" style="max-width:640px"><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Business name</label><input type="text" name="name" required placeholder="Bright Smile Dental, Austin">
+  <label>{{ hint }} <span class="faint">({{ platform_label }})</span></label><input type="text" name="agent_id" value="{{ prefill }}" required>
+  {% if prefill %}<p class="faint" style="font-size:12.5px">Filled in from a call that already arrived for this agent.</p>{% endif %}
+  <div class="grid g2"><div><label>Time zone</label><select name="timezone">{% for t in timezones %}<option>{{ t }}</option>{% endfor %}</select></div>
+  <div><label>Type of business</label><select name="vertical">{% for k, v in verticals.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div></div>
+  <button class="btn" style="margin-top:16px">Add client</button>
+</form></div>
+
+{% elif view == 'waiting' %}
+<div class="top"><div class="stack" style="gap:8px"><h1>Connection check for {{ selected.name }}</h1>
+  {% if selected.is_sandbox %}<p class="lede">Results come from this sandbox client.</p>{% endif %}
+  <form method="get" action="/setup/waiting" class="row">
+    <label for="setup-client">Client</label><select name="client_id" id="setup-client" style="width:auto">
+    {% for c in choices %}<option value="{{ c.id }}" {{ 'selected' if c.id == selected.id }}>{{ c.name }}</option>{% endfor %}
+    </select><button class="btn ghost">View client</button>
+  </form>
+</div><a class="btn ghost" href="/clients/{{ selected.id }}">Client settings</a></div>
+<div class="grid g2">
+  <section class="card stack">
+    <h3>Connection and rules</h3>
+    <dl class="stack">
+      {% for key, title, value in [('agent', 'Voice agent', diagnostic.scope.agent),
+              ('location', 'HighLevel location' if diagnostic.scope.system=='highlevel' else diagnostic.record_system_name, diagnostic.scope.location if diagnostic.scope.system=='highlevel' else diagnostic.scope.calendar_id),
+              ('calendars', 'Calendars', diagnostic.scope.calendars|join(', ')),
+              ('timezone', 'Timezone', diagnostic.scope.timezone), ('rules', 'Approved rules', '')] %}
+        {% set check = diagnostic.checks[key] %}
+        <div><dt><b>{{ title }}</b> {{ pill('verified' if check.status == 'ok' else ('unknown' if check.status == 'error' else 'pending'), {'ok':'Passed','error':'Needs attention','pending':'Pending'}[check.status]) }}
+          {% if value %}<span class="mono wrap">{{ value }}</span>{% endif %}</dt><dd class="muted" style="margin:4px 0 0">{{ check.detail }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if diagnostic.checked_at %}<p class="muted">Checked {{ diagnostic.checked_at|localtime(selected.timezone, '%d %b %Y, %-I:%M:%S %p') }} {{ selected.timezone }}</p>{% endif %}
+    {% if u.role != 'viewer' %}
+    <form method="post" action="/setup/waiting?client_id={{ selected.id }}" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="action" value="probe">Check connection</button>
+      <a class="link" href="/clients/{{ selected.id }}/manifest">Review rules</a>
+    </form>
+    {% endif %}
+  </section>
+  <section class="card stack">
+    <h3>Test call milestones</h3>
+    <p class="muted">Use the selected agent to make a test booking on a selected calendar after the rules are approved.</p>
+    <div aria-live="polite"><b>First received call</b>
+      <p id="received-milestone">{% if diagnostic.first_received_call %}<a class="link" href="/calls/{{ diagnostic.first_received_call.id }}">Received · View call</a>{% else %}Waiting for this agent’s call{% endif %}</p>
+    </div>
+    <div aria-live="polite"><b>First verified outcome</b>
+      <p id="verified-milestone">{% if diagnostic.first_verified_outcome %}<a class="link" href="/findings/{{ diagnostic.first_verified_outcome.finding_id }}">Verified · View evidence</a>{% else %}Waiting for a matching calendar read{% endif %}</p>
+    </div>
+    <p id="setup-completion" class="muted">{{ 'Setup verified' if diagnostic.complete else 'Setup in progress' }}</p>
+  </section>
+</div>
+{% if u.role == 'owner' and not selected.is_sandbox %}
+<details class="card" style="margin-top:16px">
+  <summary><b>Edit HighLevel connection</b></summary>
+  <form method="post" action="/setup/waiting?client_id={{ selected.id }}" class="stack" style="margin-top:12px;max-width:640px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>HighLevel location ID <input name="hl_location_id" value="{{ diagnostic.scope.location or '' }}"></label>
+    <label>Selected calendar IDs, separated by commas <input name="calendars" value="{{ diagnostic.scope.calendars|join(', ') }}"></label>
+    {% if diagnostic.available_calendars and diagnostic.scope.system == 'highlevel' %}<p class="muted">Available in this location</p><ul>{% for c in diagnostic.available_calendars %}<li>{{ c.name or 'Calendar' }} <code>{{ c.id }}</code></li>{% endfor %}</ul>{% endif %}
+    <label>IANA timezone <input name="timezone" value="{{ diagnostic.scope.timezone }}" required></label>
+    <label>HighLevel read token <input type="password" name="hl_token" autocomplete="off" placeholder="Leave blank to keep the saved token"></label>
+    <button class="btn" name="action" value="save">Save connection</button>
+  </form>
+</details>
+{% if not selected.is_sandbox %}
+<details class="card" {% if diagnostic.scope.system == 'google_calendar' %}open{% endif %}>
+  <summary><b>Edit Google Calendar connection</b></summary>
+  {% if google_oauth %}<p><a class="btn ghost" href="/clients/{{ selected.id }}/connect/google">Connect Google Calendar</a></p>
+  {% else %}<p class="muted">Google sign-in is unavailable on this installation. A saved read credential can be managed in client settings.</p>{% endif %}
+  {% for cal in diagnostic.available_calendars if cal.provider_id %}
+  <p class="muted">{{ cal.name or 'Calendar' }} <code>{{ cal.provider_id }}</code></p>
+  {% endfor %}
+  <form method="post" action="/setup/waiting?client_id={{ selected.id }}" class="stack" style="margin-top:12px;max-width:640px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Google Calendar ID <input name="google_calendar_id" value="{{ diagnostic.scope.calendar_id or '' }}" required></label>
+    <label>IANA timezone <input name="timezone" value="{{ diagnostic.scope.timezone }}" required></label>
+    <button class="btn" name="action" value="save_google">Save Google Calendar</button>
+  </form>
+</details>
+{% endif %}
+
+{% endif %}
+<script>
+(() => {
+  function addMilestone(id, evidence, href, label) {
+    if (!evidence) return;
+    const link = document.createElement('a');
+    link.className = 'link';
+    link.href = href;
+    link.textContent = label;
+    document.getElementById(id).replaceChildren(link);
+  }
+  window.setInterval(async () => {
+    try {
+      const response = await fetch('/setup/status.json?client_id={{ selected.id }}', {credentials:'same-origin'});
+      if (!response.ok) return;
+      const d = await response.json();
+      addMilestone('received-milestone', d.first_received_call, '/calls/' + d.first_received_call?.id, 'Received · View call');
+      addMilestone('verified-milestone', d.first_verified_outcome, '/findings/' + d.first_verified_outcome?.finding_id, 'Verified · View evidence');
+      if (!d.first_verified_outcome) document.getElementById('verified-milestone').textContent = 'Waiting for a matching calendar read';
+      document.getElementById('setup-completion').textContent = d.complete ? 'Setup verified' : 'Setup in progress';
+    } catch {}
+  }, 4000);
+})();
+</script>
+{% endif %}
+
+{% if view == 'platform' %}
+<script>
+(function(){const box=document.getElementById('live');let seen={{ 'true' if delivery.received else 'false' }};
+async function poll(){try{const r=await fetch('/setup/status.json',{credentials:'same-origin'});const d=await r.json();
+ const rows=(d.events||[]).map(e=>`<li class="${e.kind}"><span>${e.text.replace(/</g,'&lt;')}</span><em>${new Date(e.at).toLocaleTimeString()}</em></li>`).join('');
+ let head=d.received?`<div class="ok-big">✓ First call received${d.call?` for ${d.call.name.replace(/</g,'&lt;')}`:''}. <a href="/calls/${d.call.id}">Open it</a></div>`:'<div class="wait-big"><span class="dot"></span> Listening for calls…</div>';
+ if(d.unknown_agent&&!d.received){head+=`<p class="flash warn" style="margin-top:10px">A call arrived for agent <code>${d.unknown_agent.replace(/</g,'&lt;')}</code>. <a href="/setup/client">Add it as a client</a> and call again.</p>`}
+ box.innerHTML=head+(rows?`<ul class="events">${rows}</ul>`:'<p class="faint" style="margin-top:8px">Nothing yet.</p>');
+ if(d.received&&!seen){seen=true;setTimeout(()=>location.reload(),1500)}
+}catch(e){}}
+setInterval(poll,4000);})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,5 @@
+{% if delivery.received %}<div class="ok-big">✓ First call received{% if delivery.call %} for {{ delivery.call.name }}. <a href="/calls/{{ delivery.call.id }}">Open it</a>{% endif %}</div>
+{% else %}<div class="wait-big"><span class="dot"></span> Listening for calls…</div>
+{% if delivery.unknown_agent %}<p class="flash warn" style="margin-top:10px">A call arrived for agent <code>{{ delivery.unknown_agent }}</code>. <a href="/setup/client">Add it as a client</a> and call again.</p>{% endif %}{% endif %}
+{% if delivery.events %}<ul class="events">{% for e in delivery.events[:6] %}<li class="{{ e.kind }}"><span>{{ e.text }}</span><em>{{ e.at|ago }}</em></li>{% endfor %}</ul>
+{% else %}<p class="faint" style="margin-top:8px">Nothing yet.</p>{% endif %}

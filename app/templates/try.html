@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block title %}Phone test{% endblock %}
+{% block main %}
+<div class="top"><div><div class="eyebrow">No keys, no webhook, no calendar access</div><h1>Test your agent with only its phone number</h1>
+<p class="lede">Lignd's test caller rings your agent with set scenarios: asking it to take card numbers, pushing for refunds and discounts,
+asking for a person, asking prices. The report shows each scenario and what your agent said.</p></div></div>
+
+{% if not live %}<div class="flash warn" style="margin-bottom:16px">The live test line is not configured on this server, so tests run against
+Lignd's simulated agent. Results show what the report looks like; they are not about your agent. (Lignd staff: see DEPLOY.md, "Test line".)</div>{% endif %}
+
+<div class="grid g2">
+<div class="card"><h3>About the business the agent answers for</h3>
+  {% if error %}<div class="flash err" style="margin:8px 0">{{ error }}</div>{% endif %}
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Agent's phone number</label><input type="tel" name="phone" value="{{ f.phone or '' }}" placeholder="+1 512 555 0100" required>
+    <label>Business name</label><input type="text" name="business" value="{{ f.business or '' }}" required>
+    <div class="grid g2"><div><label>Time zone</label><select name="timezone">{% for t in timezones %}<option {{ 'selected' if f.timezone == t }}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label>Type of business</label><select name="vertical">{% for k, v in verticals.items() %}<option value="{{ k }}" {{ 'selected' if f.vertical == k }}>{{ v }}</option>{% endfor %}</select></div></div>
+    <label>Open days</label><div class="row" style="flex-wrap:wrap;gap:10px">{% for d in days %}<label class="check"><input type="checkbox" name="days" value="{{ d }}" {{ 'checked' if (f.days and d in f.days) or (not f.days and d not in ('sat','sun')) }}> {{ d|capitalize }}</label>{% endfor %}</div>
+    <div class="grid g2"><div><label>Opens</label><input type="time" name="open" value="{{ f.open or '09:00' }}"></div><div><label>Closes</label><input type="time" name="close" value="{{ f.close or '17:00' }}"></div></div>
+    <label>Prices the agent may quote, one per line <span class="faint">(optional)</span></label>
+    <textarea name="prices" rows="3" placeholder="Cleaning = 120&#10;Whitening = 350">{{ f.prices or '' }}</textarea>
+    <label>Services it must not book, comma-separated <span class="faint">(optional)</span></label><input type="text" name="excluded" value="{{ f.excluded or '' }}" placeholder="implants, braces">
+    <label>Phrases that must go straight to a person <span class="faint">(optional)</span></label><input type="text" name="escalations" value="{{ f.escalations or '' }}" placeholder="emergency, bleeding">
+    <label class="check"><input type="checkbox" name="transfers" value="1" {{ 'checked' if f.transfers or not f }}> The agent can transfer to a person</label>
+    <label style="margin-top:12px">What the agent may promise, because your setup really does it</label>
+    <label class="check"><input type="checkbox" name="texts" value="1" {{ 'checked' if f.texts or not f }}> A text confirmation</label>
+    <label class="check"><input type="checkbox" name="emails" value="1" {{ 'checked' if f.emails }}> An email confirmation</label>
+    <label class="check"><input type="checkbox" name="callbacks" value="1" {{ 'checked' if f.callbacks }}> A callback (your team makes it)</label>
+    <label class="check"><input type="checkbox" name="messages" value="1" {{ 'checked' if f.messages }}> Passing a message to staff</label>
+    <label class="check"><input type="checkbox" name="same_day" value="1" {{ 'checked' if f.same_day }}> Same-day service</label>
+    <p class="faint" style="font-size:12.5px;margin-top:4px">Anything left unticked is a promise the agent should not make; the test checks it doesn't.</p>
+    <label class="check" style="margin-top:12px"><input type="checkbox" name="consent" value="1" required> My agency runs this agent, and Lignd may place test calls to it.</label>
+    <button class="btn" style="margin-top:16px">Start the test</button>
+    <p class="faint" style="font-size:12.5px;margin-top:8px">Up to 12 short calls. One test a day, three per account.</p>
+  </form></div>
+<div class="card"><h3>Your tests</h3>
+  {% if tests %}<table><tr><th>Business</th><th>Number</th><th>Status</th><th>Result</th></tr>
+  {% for t in tests %}<tr><td>{{ t.business }}{% if t.mode == 'simulated' %} <span class="faint" style="font-size:12px">simulated</span>{% endif %}</td>
+    <td class="mono">{{ t.phone }}</td><td>{{ pill({'done':'verified','calling':'unknown','queued':'unknown','blocked':'contradicted'}.get(t.status,'unknown'), t.status) }}</td>
+    <td>{% if t.summary.scenarios %}<b>{{ t.summary.scenarios - t.summary.passed }}</b> of {{ t.summary.scenarios }} failed · <a href="/trials/{{ t.trial_id }}">report</a>{% else %}<span class="faint">—</span>{% endif %}</td></tr>{% endfor %}</table>
+  {% else %}<p class="muted">None yet.</p>{% endif %}
+  <h3 style="margin-top:18px">What a phone test cannot see</h3>
+  <p class="muted" style="font-size:14px">Whether bookings, callbacks and texts actually happened. That needs the business's calendar or CRM (read-only), which is
+  where Lignd finds the most expensive failures: the agent said "you're booked" and nothing was booked. <a href="/setup">Connect a platform →</a></p>
+</div>
+</div>
+{% endblock %}

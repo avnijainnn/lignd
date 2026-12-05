@@ -1,0 +1,180 @@
+{% extends "base.html" %}{% block title %}{{ c.name }}{% endblock %}
+{% block main %}
+<div class="crumbs"><a href="/clients">Clients</a> / {{ c.name }}</div>
+<div class="top">
+  <div><div class="row" style="margin-bottom:10px">{{ pill(c.connection_status) }}{% if c.is_sandbox %} <span class="pill s-sandbox plain">sandbox client</span>{% endif %}</div>
+    <h1>{{ c.name }}</h1><p class="lede">{{ c.location_label }} · {{ c.timezone }} · Retell <span class="mono">{{ c.retell_agent_id }}</span> · HighLevel <span class="mono">{{ c.hl_location_id or '—' }}</span></p></div>
+  <div class="row">
+    {% if c.provider != 'phone_test' %}<a class="btn ghost" href="/setup/waiting?client_id={{ c.id }}">Check setup</a>{% endif %}
+    {% if u.role != 'viewer' %}<a class="btn ghost" href="/clients/{{ c.id }}/assurance">Private skill</a>{% endif %}
+    <a class="btn" href="/clients/{{ c.id }}/manifest">Manifest</a>
+    <a class="btn ghost" href="/reports/{{ c.id }}">Client report</a>
+    {% if c.is_sandbox %}<a class="btn ghost" href="/sandbox/{{ c.id }}">Sandbox calendar</a>{% else %}
+    <form method="post" action="/clients/{{ c.id }}/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost">Sync agent + calendars</button></form>{% endif %}
+  </div>
+</div>
+{% include "_outcome_summary.html" %}
+<div class="grid g4">
+  <div class="card stat"><div class="n">{% if row.mv %}v{{ row.mv.version }}{% else %}—{% endif %}</div><div class="l">Manifest in force</div><div class="d mono">{{ row.mv.sha256|short(16) if row.mv else 'nothing approved: coverage unknown' }}</div></div>
+  <div class="card stat"><div class="n">v{{ row.running or '?' }}</div><div class="l">Agent running {% if row.drift %}{{ pill('high','≠ approved v' ~ row.mv.approved_agent_version) }}{% elif row.mv %}{{ pill('verified','= approved') }}{% endif %}</div><div class="d">{{ (snap.tools or [])|length }} tools · {{ snap.name or '' }}</div></div>
+  <div class="card stat"><div class="n">{{ row.coverage[0] }}<small>/ {{ row.coverage[1] }}</small></div><div class="l">Calls checked · 30 days</div><div class="d">never implies every call was checked</div></div>
+  <div class="card stat"><div class="n">{{ row.open }}</div><div class="l">Open findings & cases</div><div class="d"><a class="link" href="/findings?client={{ c.id }}">See all</a></div></div>
+</div>
+
+{% if c.is_sandbox %}
+<div class="card" style="margin-top:16px">
+  <div class="row between"><div><h3 style="margin:0">Simulate a call</h3><p class="muted">Generates a call with the sandbox agent and sends it through the signed Retell webhook path, then runs every check.</p></div>
+  <form method="post" action="/clients/{{ c.id }}/simulate" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="scenario" style="width:auto">{% for k, t in scenarios %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select><button class="btn green">Place sandbox call</button></form></div>
+</div>
+{% endif %}
+
+<div class="card" id="clientpage" style="margin-top:16px">
+  <div class="row between" style="align-items:flex-start">
+    <div><h3 style="margin:0">The client's own page</h3>
+      <p class="muted" style="max-width:62ch">A page under your name showing this business how many promises their phone agent
+        kept, and what you caught. No login, no Lignd vocabulary, nothing still waiting on a person.</p></div>
+    <div>{{ pill('verified' if c.share_token else 'dismissed', 'on' if c.share_token else 'off') }}</div>
+  </div>
+  <form method="post" action="/clients/{{ c.id }}/share" class="row" style="gap:10px;margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if c.share_token %}<input type="hidden" name="action" value="revoke"><button class="btn ghost">Turn the page off</button>
+      <span class="faint">The link stops working at once. Making a new one gives a new link.</span>
+    {% else %}<button class="btn">Create the client's link</button>
+      <span class="faint">Shown once, so copy it from the message.</span>{% endif %}
+  </form>
+  <form method="post" action="/clients/{{ c.id }}/value" class="row" style="gap:10px;margin-top:14px;align-items:flex-end">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label style="margin:0">What one booking is worth here ($)
+      <input name="avg_job_value" style="width:120px" value="{{ '%.0f'|format((c.avg_job_value_cents or 0)/100) if c.avg_job_value_cents else '' }}" placeholder="350"></label>
+    <button class="btn ghost">Save</button>
+    <span class="faint">Used for the money figures. Left empty, Lignd uses $350 and says so.</span>
+  </form>
+</div>
+
+<div class="card" id="records" style="margin-top:16px">
+  <div class="row between" style="align-items:flex-start"><div><h3 style="margin:0">System of record</h3>
+    <p class="muted" style="max-width:62ch">Where this client's appointments, contacts, tasks and texts live. Lignd only reads it. A system that can't answer a question (Google Calendar holds no texts) makes that check "insufficient evidence", never "missing".</p></div>
+    <div>{{ pill('verified' if c.connection_status=='connected' else ('high' if c.connection_status=='error' else 'unknown'), rec_systems[rec.system or 'highlevel']) }}</div></div>
+  {% if c.connection_error %}<p class="muted" style="color:var(--bad)">{{ c.connection_error }}</p>{% endif %}
+  {% if oauth_systems and not c.is_sandbox and u.role == 'owner' %}<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px">
+    {% for sysname, prov in oauth_systems.items() %}<a class="btn {{ '' if loop.first else 'ghost' }}" href="/clients/{{ c.id }}/connect/{{ prov }}">Connect {{ oauth_labels[prov] }}</a>{% endfor %}
+    <span class="faint" style="font-size:12.5px;align-self:center">Sign in and approve read-only access. Or paste a key below.</span></div>{% endif %}
+  {% if rec.oauth %}<p class="faint" style="font-size:12.5px;margin-top:8px">Connected by sign-in ({{ oauth_labels.get(rec.oauth.provider, rec.oauth.provider) }}); Lignd refreshes access automatically.</p>{% endif %}
+  <form method="post" action="/clients/{{ c.id }}/records" class="stack" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <label>System <select name="system" style="width:auto">{% for k, t in rec_systems.items() %}<option value="{{ k }}" {{ 'selected' if (rec.system or 'highlevel')==k }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Token / API key <input type="password" name="token" autocomplete="off" placeholder="{{ 'saved, leave blank to keep' if rec.token_enc else 'read-only credential' }}"></label>
+    </div>
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <label>Google calendar ID <input name="calendar_id" value="{{ rec.calendar_id or '' }}" placeholder="primary"></label>
+      <label>Calendly organization URI <input name="organization" value="{{ rec.organization or '' }}"></label>
+      <label>Salesforce instance URL <input name="instance_url" value="{{ rec.instance_url or '' }}" placeholder="https://acme.my.salesforce.com"></label>
+      <label>Open Dental developer key <input name="developer_key" value="{{ rec.developer_key or '' }}"></label>
+      <label>NexHealth subdomain <input name="subdomain" value="{{ rec.subdomain or '' }}"></label>
+      <label>NexHealth location ID <input name="location_id" value="{{ rec.location_id or '' }}"></label>
+    </div>
+    <div><button class="btn ghost">Save and test connection</button></div>
+  </form>
+</div>
+
+<div class="card" id="coverage" style="margin-top:16px">
+  <div class="row between" style="align-items:flex-start">
+    <div><h3 style="margin:0">Enforcement coverage</h3>
+      <p class="muted" style="max-width:62ch">Every action the live agent can take, and whether Lignd sits in front of it. The gate only protects tool calls routed through it; an API-request tool, an MCP server or a platform built-in acts without passing through Lignd. Enforce stays locked while any action that changes records is unprotected and has no recorded exception.</p></div>
+    <div>{{ pill({'fully_protected':'verified','partially_protected':'medium','monitoring_only':'unbound','unverified':'unbound'}[coverage.state], coverage.state.replace('_',' ')) }}</div>
+  </div>
+  <p>{% if coverage.mutating %}{{ coverage.protected }} of {{ coverage.mutating }} record-changing actions are protected{% if coverage.excepted %}, {{ coverage.excepted }} left out by recorded exception{% endif %}.{% else %}No record-changing actions found yet. Sync the agent to read its tools.{% endif %}</p>
+  {% if route_rows %}
+  <div style="overflow-x:auto"><table style="table-layout:fixed;width:100%">
+  <colgroup><col style="width:22%"><col style="width:13%"><col style="width:13%"><col style="width:34%"><col style="width:18%"></colgroup>
+  <tr><th>Tool</th><th>Capability</th><th>Runs via</th><th>Destination</th><th>Lignd</th></tr>
+  {% for r in route_rows|sort(attribute='interception_status', reverse=true) %}<tr><td>{{ r.tool_name }}</td><td>{{ r.capability }}</td><td>{{ r.execution_type|replace('_',' ') }}</td>
+    <td class="mono" style="font-size:12px;word-break:break-all">{{ r.destination or '—' }}</td>
+    <td>{% if r.interception_status == 'gate' %}{{ pill('verified', 'gate') }}{% elif r.interception_status == 'plugin' %}{{ pill('verified', 'plugin') }}{% elif r.interception_status == 'unprotected' %}{{ pill('high', 'bypasses Lignd') }}{% else %}<span class="muted">not needed</span>{% endif %}</td></tr>
+  {% if r.interception_status == 'unprotected' %}<tr><td colspan="5" style="padding-top:0">{% if r.exception_reason %}<span class="muted">Exception recorded by {{ r.exception_by }}: {{ r.exception_reason }}</span>{% else %}<form method="post" action="/clients/{{ c.id }}/routes/exception" class="row" style="gap:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tool_key" value="{{ r.tool_key }}"><input type="text" name="reason" placeholder="Why {{ r.tool_name }} stays outside Lignd" required style="flex:1"><button class="btn sm ghost">Record exception</button></form>{% endif %}</td></tr>{% endif %}{% endfor %}
+  </table></div>{% endif %}
+</div>
+
+<div class="card" id="gate" style="margin-top:16px">
+  <div class="row between" style="align-items:flex-start">
+    <div><h3 style="margin:0">Gate: check actions before they happen</h3>
+      <p class="muted" style="max-width:62ch">Point the agent's tools at Lignd. Each tool call is checked against manifest {% if row.mv %}v{{ row.mv.version }}{% else %}(none approved yet){% endif %} before it runs: allowed actions go on to your tool server, actions outside the manifest are blocked and the agent is told what to say instead.</p></div>
+    <div>{{ pill('verified' if gcfg.mode=='enforce' else ('medium' if gcfg.mode=='shadow' else 'unbound'), {'enforce':'enforcing','shadow':'shadow mode','off':'off'}[gcfg.mode]) }}</div>
+  </div>
+  <div class="grid g4" style="margin-top:12px">
+    <div class="card stat flat"><div class="n">{{ gsum.checked }}</div><div class="l">Tool calls checked · 30 days</div></div>
+    <div class="card stat flat"><div class="n">{{ gsum.blocked }}</div><div class="l">Blocked before they happened</div></div>
+    <div class="card stat flat"><div class="n">{{ gsum.already_done }}</div><div class="l">Duplicate bookings stopped</div></div>
+    <div class="card stat flat"><div class="n">{{ gsum.would_block }}</div><div class="l">Would have blocked (shadow)</div></div>
+  </div>
+  <div class="kv one" style="margin-top:12px">
+    <div><div class="k">Retell custom-function URL</div><div class="v mono">{{ gate_urls.retell }}</div></div>
+    <div><div class="k">Vapi tool server URL</div><div class="v mono">{{ gate_urls.vapi }}</div></div>
+  </div>
+  <form method="post" action="/clients/{{ c.id }}/gate" class="stack" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <label>Mode <select name="mode" style="width:auto">{% for m, t in [('off','Off'),('shadow','Shadow: check and log, block nothing'),('enforce','Enforce: block actions outside the manifest')] %}<option value="{{ m }}" {{ 'selected' if gcfg.mode==m }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>If Lignd can't decide <select name="fail" style="width:auto"><option value="open" {{ 'selected' if gcfg.fail=='open' }}>let the action through</option><option value="closed" {{ 'selected' if gcfg.fail=='closed' }}>block the action</option></select></label>
+      <label>Tools the manifest doesn't cover <select name="unknown_tools" style="width:auto"><option value="allow" {{ 'selected' if gcfg.unknown_tools=='allow' }}>allow and log</option><option value="block" {{ 'selected' if gcfg.unknown_tools=='block' }}>block</option></select></label>
+      <label>Timeout (s) <input name="timeout_s" value="{{ gcfg.timeout_s }}" style="width:70px"></label>
+    </div>
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <label>Mishearing check <select name="mishearing" style="width:auto">{% for m, t in [('enforce','Enforce: stop a booking the caller did not ask for'),('flag_only','Flag only: record it, let the call through'),('off','Off')] %}<option value="{{ m }}" {{ 'selected' if gcfg.mishearing==m }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Record ids in writes <select name="id_provenance" style="width:auto">{% for m, t in [('off','Not checked'),('flag','Flag an id no lookup returned'),('enforce','Block an id no lookup returned')] %}<option value="{{ m }}" {{ 'selected' if gcfg.id_provenance==m }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Booking with no readable time <select name="unreadable_time" style="width:auto"><option value="hold" {{ 'selected' if (gcfg.unreadable_time or 'hold')=='hold' }}>hold it (time rules can't be checked)</option><option value="allow" {{ 'selected' if gcfg.unreadable_time=='allow' }}>allow it (tools that book by slot id)</option></select></label>
+      <label>After a booking write <select name="verify_write" style="width:auto"><option value="off" {{ 'selected' if gcfg.verify_write=='off' }}>trust the tool server</option><option value="on" {{ 'selected' if gcfg.verify_write=='on' }}>read the calendar back before the agent confirms</option></select></label>
+    </div>
+    <p class="faint" style="margin:0">The mishearing check stops about 7% of correct bookings, so start it on flag only and
+      turn it up once you have seen a fortnight of this client's own calls. Reading ids and reading the calendar back each
+      add one lookup to the call.</p>
+    <label>Forward allowed calls to your tool server, one per line: <span class="mono">tool_name = https://…</span>
+      <textarea name="forward" rows="3" class="mono" placeholder="book_appointment = https://tools.youragency.com/book">{{ gate_forward_text }}</textarea></label>
+    <label>Default forward URL (any other tool) <input name="default_forward" class="mono" style="width:100%" value="{{ gcfg.default_forward or '' }}" placeholder="https://tools.youragency.com/retell"></label>
+    <div><button class="btn">Save gate settings</button></div>
+  </form>
+  {% if gate_recent %}{% set sh = gate_recent[0].detail_d.shape or {} %}
+  {% if gate_recent[0].platform != 'plugin' %}<div class="kv" style="margin-top:12px">
+    <div><div class="k">Last request ({{ gate_recent[0].platform }})</div><div class="v {{ 'ok' if sh.call_object else 'bad' }}">{{ 'call object received' if sh.call_object else 'no call object: args-only payload' }}</div></div>
+    <div><div class="k">Live transcript</div><div class="v {{ 'ok' if sh.transcript else 'bad' }}">{{ (sh.turns ~ ' turns') if sh.transcript else 'missing: mishearing not checked' }}</div></div>
+    <div><div class="k">Arguments read</div><div class="v mono">{{ (sh.args or [])|join(', ') or '—' }}</div></div>
+    <div><div class="k">Decision time</div><div class="v">{{ gate_recent[0].detail_d.decided_ms }} ms{% if gate_recent[0].detail_d.forward_ms %} · tool server {{ gate_recent[0].detail_d.forward_ms }} ms{% endif %}</div></div>
+  </div>{% endif %}
+<div class="tablewrap" style="margin-top:12px"><table>
+    <thead><tr><th>When</th><th>Tool</th><th>Decision</th><th>Why</th></tr></thead><tbody>
+    {% for g in gate_recent %}<tr><td class="muted">{{ g.at|localtime(c.timezone, '%a %-I:%M %p') }}</td><td class="mono">{{ g.tool_name }}</td>
+      <td>{% if g.decision=='allow' %}{{ pill('verified','allowed') }}{% elif g.decision=='already_done' %}{{ pill('medium','already booked') }}{% elif g.decision=='flag' %}{{ pill('medium','said, flagged') }}{% elif g.detail_d.enforced=='allow' %}{{ pill('medium','would block') }}{% else %}{{ pill('high','blocked') }}{% endif %}</td>
+      <td class="muted">{{ (g.reasons_l or g.detail_d.notes or ['Within the manifest'])[0] }}</td></tr>{% endfor %}
+    </tbody></table></div>{% endif %}
+</div>
+
+<div class="card" id="plugin" style="margin-top:16px">
+  <h3 style="margin:0">Plugin: run the checks inside the agent's own app</h3>
+  <p class="muted" style="max-width:66ch">For speech-to-speech agents built on Pipecat or LiveKit. The plugin loads this client's signed manifest, checks every tool call locally with no network hop, and reports its decisions back here. Flagged things the agent said: {{ gsum.flagged }} in 30 days.</p>
+  <div class="kv one" style="margin-top:10px">
+    <div><div class="k">Agent ID (use the same value in the plugin)</div><div class="v mono">{{ c.retell_agent_id }}</div></div>
+    <div><div class="k">Manifest URL (bearer: the gate secret, from Settings)</div><div class="v mono">{{ plugin_urls.manifest }}?agent_id={{ c.retell_agent_id }}</div></div>
+  </div>
+  <div class="row" style="margin-top:10px;gap:10px">{% if row.mv %}<a class="btn ghost" href="/clients/{{ c.id }}/plugin.json">Download signed manifest file (v{{ row.mv.version }})</a>{% else %}<span class="muted">Approve a manifest to get the plugin file.</span>{% endif %}</div>
+  {% if not c.is_sandbox %}<details style="margin-top:12px"><summary>Set the agent's tools and prompt by pasting them</summary>
+  <form method="post" action="/clients/{{ c.id }}/agent" class="stack" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Tool definitions (JSON: OpenAI, Gemini, Anthropic or Pipecat function schemas)
+      <textarea name="tools" rows="6" class="mono" placeholder='[{"name": "book_appointment", "description": "…", "parameters": {…}}]'></textarea></label>
+    <label>System prompt <textarea name="prompt" rows="5">{{ snap.prompt or '' }}</textarea></label>
+    <div><button class="btn ghost">Save agent</button></div>
+  </form></details>{% endif %}
+</div>
+
+<div class="card flat" style="margin-top:16px;padding:4px 10px"><div class="tablewrap"><table>
+<thead><tr><th>Call</th><th>Bound to</th><th>Agent</th><th>Coverage</th><th>Booking</th><th>Flags</th></tr></thead><tbody>
+{% for k in calls %}
+<tr class="click" data-href="/calls/{{ k.id }}">
+  <td>{{ k.started_at|localtime(c.timezone, '%a %d %b, %-I:%M %p') }}<div class="faint mono" style="font-size:11px">{{ k.retell_call_id[:26] }}</div></td>
+  <td>{% if k.bound_sha %}<span class="mono">{{ k.bound_sha|short(8) }}</span> {% if k.binding_status=='boundary' %}{{ pill('boundary') }}{% endif %}{% else %}{{ pill('unbound') }}{% endif %}</td>
+  <td class="mono">v{{ k.agent_version }}{% if k.drift_class and k.drift_class!='none' %} <span class="pill s-medium plain">{{ k.drift_class|replace('_',' ') }}</span>{% endif %}</td>
+  <td class="muted">{{ (k.coverage or 'pending')|replace('_',' ') }}</td>
+  <td>{% if k.booking_state %}{{ pill(k.booking_state) }}{% else %}<span class="faint">—</span>{% endif %}</td>
+  <td>{% if k.nflags %}<b>{{ k.nflags }}</b>{% else %}<span class="faint">0</span>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="6" class="empty">No calls yet. Point the Retell webhook at Lignd (Settings).</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

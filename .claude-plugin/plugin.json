@@ -1,0 +1,6 @@
+{
+  "name": "lignd",
+  "version": "0.1.0",
+  "description": "Check one LignD client's setup, audit appointments, explain findings, and recheck corrections.",
+  "skills": "./.agents/skills/"
+}

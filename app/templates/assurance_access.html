@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}Private skill access{% endblock %}
+{% block main %}
+<div class="crumbs"><a href="/clients/{{ c.id }}">{{ c.name }}</a> / Private skill</div>
+<div class="top"><div><h1>Private skill access</h1><p class="lede">{{ c.name }} · Client {{ c.id }}</p></div></div>
+<div class="card stack" style="max-width:680px">
+  <p>Use this token in the private LignD skill to check setup, read appointment evidence and run rechecks for this client.</p>
+  {% if secret %}
+  <label>Copy your token now. This is the only time it will be shown.</label>
+  <div class="row"><code class="mono wrap">{{ secret }}</code><button class="btn ghost sm" type="button" data-copy="{{ secret }}">Copy token</button></div>
+  {% endif %}
+  {% if expiry %}<p>Token expires {{ expiry|localtime(c.timezone, '%d %b %Y, %-I:%M %p') }} {{ c.timezone }}.</p>{% endif %}
+  <form method="post" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" name="action" value="issue">{{ 'Replace token' if expiry else 'Create seven-day token' }}</button>
+    {% if expiry %}<button class="btn ghost" name="action" value="revoke">Revoke token</button>{% endif %}
+  </form>
+</div>
+{% endblock %}

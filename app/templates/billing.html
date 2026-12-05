@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Billing{% endblock %}
+{% block main %}
+<div class="top"><div><div class="eyebrow">Plan and billing</div><h1>Billing</h1>
+<p class="lede">One price per monitored location, per month. Sandbox data and phone tests are free.</p></div></div>
+{% if done %}<div class="flash ok" style="margin-bottom:16px">Thanks. Your subscription is being confirmed; this page updates within a minute.</div>{% endif %}
+<div class="grid g3" style="margin-bottom:16px">
+  <div class="card flat stat"><div class="n" style="font-size:22px">{{ st.label }}</div><div class="l">Status</div>
+    {% if st.ends_at %}<div class="d">{{ 'ends' if st.state == 'trial' else 'ended' }} {{ st.ends_at[:10] }}</div>{% endif %}</div>
+  <div class="card flat stat"><div class="n">{{ locations }}</div><div class="l">Monitored locations</div><div class="d">clients that are not sandbox data or phone tests</div></div>
+  <div class="card flat stat"><div class="n">${{ price * (locations if locations else 1) }}<small>/mo</small></div><div class="l">At ${{ price }} per location</div><div class="d">taxes may apply</div></div>
+</div>
+<div class="card" style="max-width:760px">
+{% if st.state in ('active', 'past_due') %}
+  <h3>Your subscription</h3><p class="muted">{{ 'Your last payment failed. Update the card to keep checks running.' if st.state == 'past_due' else 'Active. Adding or removing a client updates the quantity automatically.' }}</p>
+  {% if u.role == 'owner' %}<form method="post" action="/billing/portal"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Manage card, invoices and plan</button></form>{% endif %}
+{% elif st.state == 'comped' %}<h3>Complimentary account</h3><p class="muted">Lignd has given this account free access. Nothing to pay.</p>
+{% elif st.state == 'sandbox' %}<h3>Sandbox</h3><p class="muted">The demo workspace is never billed.</p>
+{% else %}
+  <h3>{{ 'Keep every call checked' if st.state == 'trial' else 'Resume checking calls' }}</h3>
+  <p class="muted">{{ 'Subscribe any time during the trial; billing starts today.' if st.state == 'trial' else 'Your trial has ended. Calls still reach Lignd (Setup shows each delivery), but they are not stored or checked until you subscribe. Everything you set up is kept.' }}</p>
+  {% if ready %}{% if u.role == 'owner' %}<form method="post" action="/billing/checkout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Subscribe: ${{ price }} per location per month</button></form>
+    {% else %}<p class="faint">Ask your agency owner to subscribe.</p>{% endif %}
+  {% else %}<p class="flash warn">Card payments are not set up on this server yet. Email Lignd to subscribe, and we will switch your account on.</p>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+<section class="card" aria-label="Appointment outcomes" style="margin:16px 0">
+  <h3>Appointment outcomes · last 30 days</h3>
+  <div class="grid g4" style="margin-top:10px">
+    {% for key, label in [('verified','Verified'), ('pending','Pending'), ('unknown','Unknown'), ('contradicted','Contradicted')] %}
+    <div data-appointment-state="{{ key }}"><b>{{ outcomes[key] }}</b> {{ label }}</div>
+    {% endfor %}
+  </div>
+</section>

@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% block title %}Dashboard{% endblock %}
+{% block main %}
+{% set t = d.rollup.totals %}
+<div class="top"><div><div class="eyebrow">{{ t.locations }} location{{ 's' if t.locations != 1 }} · last {{ days }} days</div>
+<h1>Dashboard</h1>
+<p class="lede">Whether your agents kept their promises, what is still open, and whether every platform is delivering.</p></div>
+<div class="row" style="gap:6px">{% for n in [7, 30, 90] %}<a class="btn {{ '' if n == days else 'ghost' }} sm" href="/dashboard?days={{ n }}">{{ n }} days</a>{% endfor %}</div></div>
+
+{% if setup and not setup.complete %}
+<div class="card setup-card" style="margin-bottom:16px"><div class="row between"><div><h3 style="margin:0">Finish setting up: {{ setup.done }} of {{ setup.total }} done</h3>
+  <p class="muted" style="margin-top:4px">Every step makes the checks more complete. Next: <b>{{ setup.next.title }}</b>.</p></div>
+  <a class="btn" href="{{ setup.next.href }}">Continue setup →</a></div>
+  <ol class="setup-steps">{% for s in setup.steps %}<li class="{{ 'done' if s.done }}"><a href="{{ s.href }}">{{ '✓' if s.done else loop.index }}</a> {{ s.title }}</li>{% endfor %}</ol></div>
+{% endif %}
+<div class="grid g4" style="margin-bottom:16px">
+  <div class="card flat stat"><div class="n">{% if t.promises_kept.den %}{{ t.promises_kept|pct }}{% else %}—{% endif %}</div>
+    <div class="l">Promises kept</div>
+    <div class="d">{{ t.promises_kept.num }} of {{ t.promises_kept.den }} checked in the records{% if d.trend.before is not none and d.trend.after is not none %} · {{ d.trend.before }}% → {{ d.trend.after }}% half on half{% endif %}</div></div>
+  <div class="card flat stat"><div class="n">{{ t.at_risk }}</div><div class="l">Money at risk</div>
+    <div class="d">open findings, at each location's booking value</div></div>
+  <div class="card flat stat"><div class="n">{{ d.cases.open }}{% if d.cases.overdue %} <small>{{ d.cases.overdue }} overdue</small>{% endif %}</div>
+    <div class="l">Open cases</div><div class="d">{{ d.cases.fixed }} fixed and verified in this period</div></div>
+  <div class="card flat stat"><div class="n">{% if d.cases.median_hours_to_fix is not none %}{{ d.cases.median_hours_to_fix }}<small>h</small>{% else %}—{% endif %}</div>
+    <div class="l">Median time to fix</div><div class="d">case opened → fix confirmed by a fresh read</div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px"><div class="row between"><h3 style="margin:0">Calls checked per day, and the share of promises kept</h3>
+  <span class="faint" style="font-size:12.5px">bars: calls · line: kept ÷ (kept + broken)</span></div>
+  <div style="margin-top:10px">{{ chart|safe }}</div></div>
+
+<div class="grid g2" style="margin-bottom:16px">
+  <div class="card"><h3>Voice platforms, last 7 days</h3>
+    {% if d.platforms %}<table><tr><th>Platform</th><th>Calls in</th><th>Rejected</th><th>Last call</th><th></th></tr>
+    {% for p in d.platforms %}<tr><td>{{ p.label }}</td><td>{{ p.calls }}</td>
+      <td>{% if p.rejected %}<b>{{ p.rejected }}</b> <span class="faint" style="font-size:12px">{{ p.reasons|dictsort|map('join', ': ')|join(', ') }}</span>{% else %}<span class="faint">0</span>{% endif %}</td>
+      <td class="muted">{{ p.last|ago if p.last else '—' }}</td>
+      <td>{{ pill({'ok':'verified','degraded':'unknown','failing':'contradicted'}[p.status], p.status) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">No calls in the last 7 days. Check Settings → Voice platforms.</p>{% endif %}
+    <p class="faint" style="font-size:12.5px;margin-top:8px">A rejected delivery is one Lignd could not verify or could not match to a client. A platform that sends only rejections is misconfigured.</p></div>
+  <div class="card"><h3>How much the gate protects</h3>
+    <table><tr><th>Gate mode</th><th>Locations</th></tr>
+    {% for m in ['enforce', 'shadow', 'off'] %}<tr><td>{{ m }}</td><td>{{ d.coverage.gate_modes.get(m, 0) }}</td></tr>{% endfor %}</table>
+    <table style="margin-top:10px"><tr><th>Enforcement coverage</th><th>Locations</th></tr>
+    {% for k, n in d.coverage.coverage|dictsort %}<tr><td>{{ k|replace('_',' ') }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+    <p class="faint" style="font-size:12.5px;margin-top:8px">"Partially protected" means some record-changing actions go around Lignd. Monitor still checks their outcome.</p></div>
+</div>
+
+<div class="card" style="margin-bottom:16px"><div class="row between" style="align-items:flex-start"><div><h3 style="margin:0">Against the Lignd network</h3>
+  <p class="muted" style="max-width:70ch;margin-top:6px">Each location's kept-promise rate beside the median for businesses of the same type across every agency on Lignd. A median is shown only when at least {{ d.benchmarks.min_agencies }} agencies contribute, and no other agency's figures are ever shown.</p></div>
+  <div class="faint" style="font-size:12.5px">{% set ca = d.benchmarks.contributing_agencies %}{{ ca }} agenc{{ 'y contributes' if ca == 1 else 'ies contribute' }} so far</div></div>
+  <table style="margin-top:8px"><tr><th>Location</th><th>Type</th><th>Kept</th><th>Network median</th><th></th></tr>
+  {% for c in d.compare %}<tr><td><a href="/clients/{{ c.client.id }}">{{ c.client.name }}</a></td><td class="muted">{{ c.vertical }}</td>
+    <td>{% if c.rate is not none %}<b>{{ c.rate }}%</b> <span class="faint" style="font-size:12px">of {{ c.checks }}</span>{% else %}<span class="faint">fewer than 10 checks</span>{% endif %}</td>
+    <td>{% if c.published and c.median is not none %}{{ c.median }}%{% else %}<span class="faint">not enough agencies yet</span>{% endif %}</td>
+    <td>{% if c.published and c.rate is not none and c.median is not none %}{% if c.rate + 2 < c.median %}{{ pill('contradicted','below') }}{% elif c.rate > c.median + 2 %}{{ pill('verified','above') }}{% else %}{{ pill('unknown','in line') }}{% endif %}{% endif %}</td></tr>
+  {% endfor %}</table></div>
+
+<div class="grid g2">
+  <div class="card"><h3>How often a flag is real</h3>
+    {% set rv = d.precision|selectattr('reviewed')|list %}
+    {% if rv %}<table><tr><th>Check</th><th>Flagged</th><th>Reviewed</th><th>Real</th></tr>
+    {% for p in rv %}<tr><td>{{ p.type|replace('_',' ') }}</td><td>{{ p.total }}</td><td>{{ p.reviewed }}</td><td><b>{{ p.precision }}%</b></td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">No flags reviewed in this period. Confirming or dismissing flags in Findings builds this figure, and it tunes the checks for everyone.</p>{% endif %}</div>
+  <div class="card"><h3>Locations needing attention</h3>
+    <table><tr><th>Location</th><th>Open</th><th>At risk</th></tr>
+    {% for row in d.rollup.locations[:6] %}<tr class="click" data-href="/clients/{{ row.client.id }}"><td>{{ row.client.name }}</td><td>{{ row.open_items }}</td><td>{{ row.at_risk if row.at_risk_cents else '—' }}</td></tr>{% endfor %}</table>
+    <p style="margin-top:8px"><a href="/agency">All locations →</a></p></div>
+</div>
+{% endblock %}

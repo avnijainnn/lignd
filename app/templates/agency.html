@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% block title %}All locations{% endblock %}
+{% block main %}
+{% set t = r.totals %}
+<div class="top"><div><div class="eyebrow">{{ t.locations }} location{{ 's' if t.locations != 1 }} · last {{ r.days }} days</div>
+<h1>All locations</h1>
+<p class="lede">Worst first. “At risk” adds up only the findings still open, priced at each location’s own booking value, so a location that has fixed everything reads as zero.</p></div></div>
+
+<div class="grid g3" style="margin-bottom:18px">
+  <div class="card flat"><div class="eyebrow">Promises kept</div><div style="font-size:30px"><b>{{ t.promises_kept|pct }}</b></div>
+    <div class="faint">{{ t.promises_kept.num }} of {{ t.promises_kept.den }} checked against the records</div></div>
+  <div class="card flat"><div class="eyebrow">Open action items</div><div style="font-size:30px"><b>{{ t.open_items }}</b></div>
+    <div class="faint">across {{ t.calls }} call{{ 's' if t.calls != 1 }}</div></div>
+  <div class="card flat"><div class="eyebrow">At risk</div><div style="font-size:30px"><b>{{ t.at_risk }}</b></div>
+    <div class="faint">estimate, at each location’s booking value</div></div>
+</div>
+
+<div class="card flat" style="padding:4px 10px"><div class="tablewrap"><table>
+<thead><tr><th>Location</th><th>Promises kept</th><th>Open</th><th>At risk</th><th>Biggest cause</th><th>Gate</th><th>Last call</th><th>Client page</th></tr></thead>
+<tbody>
+{% for row in r.locations %}
+<tr class="click" data-href="/clients/{{ row.client.id }}">
+  <td><b>{{ row.client.name }}</b><div class="faint" style="font-size:12px">{{ row.client.location_label }}{% if row.client.is_sandbox %} · sandbox{% endif %}</div></td>
+  <td>{% if row.promises_kept.den %}<div style="min-width:110px"><div class="bar"><i style="width:{{ (100*row.promises_kept.num/row.promises_kept.den)|round }}%"></i></div>
+      <div class="faint" style="font-size:12px;margin-top:4px">{{ row.promises_kept.num }} of {{ row.promises_kept.den }}</div></div>
+      {% else %}<span class="faint">no checks yet</span>{% endif %}</td>
+  <td>{% if row.open_items %}<b>{{ row.open_items }}</b>{% else %}<span class="faint">0</span>{% endif %}</td>
+  <td>{% if row.at_risk_cents %}<b>{{ row.at_risk }}</b>{% else %}<span class="faint">—</span>{% endif %}</td>
+  <td>{% if row.categories %}{{ row.categories[0].label }} <span class="faint">({{ row.categories[0].n }})</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+  <td>{% if u.role == 'owner' %}
+    <form method="post" action="/clients/{{ row.client.id }}/mode" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/agency">
+      <select name="mode" style="width:auto;font-size:12.5px;padding:4px 6px" onchange="this.form.submit()">
+        {% for m in ['off', 'shadow', 'enforce'] %}<option value="{{ m }}" {{ 'selected' if row.mode == m }}>{{ m }}</option>{% endfor %}
+      </select><noscript><button class="btn ghost sm">Set</button></noscript>
+    </form>
+  {% else %}{{ pill('verified' if row.mode == 'enforce' else ('pending' if row.mode == 'shadow' else 'dismissed'), row.mode) }}{% endif %}</td>
+  <td class="muted">{{ row.last_call_at|ago if row.last_call_at else '—' }}</td>
+  <td>{% if row.shared %}{{ pill('verified','on') }}{% else %}<span class="faint">off</span>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="8" class="empty"><h3>No locations yet</h3><p>Add the first business you run an agent for.</p></td></tr>{% endfor %}
+</tbody></table></div></div>
+<p class="faint" style="margin-top:14px">Money figures are estimates from each location’s average booking value, not measured revenue. Only findings
+Lignd is sure about are counted as kept or broken; readings still waiting on a person are left out of both.</p>
+{% endblock %}

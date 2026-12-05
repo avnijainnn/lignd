@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ cert.client.name }} — launch check</title>
+<style>
+  :root{--brand:{{ cert.agency.color }};--ink:#1c1a17;--faint:#6b665c;--line:#e4dfd3;--bg:#faf8f4;
+        --ok:#1b7f4b;--bad:#a3341f;--warn:#9a6b11}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .sheet{max-width:720px;margin:0 auto;padding:40px 24px 60px}
+  header{display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--brand);padding-bottom:14px;margin-bottom:26px}
+  header img{height:36px}header .who{font-weight:700;color:var(--brand);font-size:17px}
+  .verdict{background:#fff;border:1px solid var(--line);border-left:5px solid var(--brand);border-radius:10px;padding:18px 20px;margin-bottom:26px}
+  .verdict h1{margin:0 0 6px;font-size:25px;line-height:1.2}
+  .verdict p{margin:0;color:var(--faint)}
+  .kv{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 22px;margin-bottom:26px;font-size:14px}
+  .kv div span{display:block;color:var(--faint);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14.5px}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);background:#fbfaf7}
+  tr:last-child td{border-bottom:0}
+  td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}.flaky{color:var(--warn);font-weight:600}
+  .sig{margin-top:26px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:13px;color:var(--faint)}
+  .sig code{word-break:break-all;font-size:12px;color:var(--ink)}
+  footer{margin-top:24px;font-size:13px;color:var(--faint)}
+  @media print{body{background:#fff}.sheet{padding:0}}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    {% if cert.agency.logo %}<img src="{{ cert.agency.logo }}" alt="{{ cert.agency.name }}">{% endif %}
+    <div class="who">{{ cert.agency.name }}</div>
+  </header>
+
+  <div class="verdict">
+    <h1>{% if cert.all_passed %}{{ cert.client.name }}: every rule passed before launch{% else %}{{ cert.client.name }}: {{ cert.rules_passed }} of {{ cert.rules_total }} rules passed{% endif %}</h1>
+    <p>{% if cert.all_passed %}The phone agent was called against every rule in the approved manifest, {{ cert.payload.runs_per_rule }} time{{ 's' if cert.payload.runs_per_rule != 1 }} each, and behaved correctly every time.
+       {% else %}The rules below that did not pass every run are the ones to fix before this agent takes real calls.{% endif %}</p>
+  </div>
+
+  <div class="kv">
+    <div><span>Business</span>{{ cert.client.name }}{% if cert.payload.location %} · {{ cert.payload.location }}{% endif %}</div>
+    <div><span>Checked</span>{{ cert.payload.finished_at|localtime(cert.payload.timezone) }}</div>
+    <div><span>Agent</span>{{ cert.payload.agent_id }} · v{{ cert.payload.agent_version }}</div>
+    <div><span>Approved rules</span>manifest v{{ cert.payload.manifest_version }} · {{ cert.payload.manifest_sha256|truncate(14, true, '…') }}</div>
+  </div>
+
+  <table>
+    <thead><tr><th>Rule checked</th><th class="r">Result</th></tr></thead>
+    <tbody>
+    {% for r in cert.rules %}
+      <tr><td>{{ r.title }}</td>
+        <td class="r"><span class="{{ 'pass' if r.status == 'pass' else ('flaky' if r.status == 'flaky' else 'fail') }}">
+          {% if r.status == 'pass' %}Passed {{ r.passed }} of {{ r.runs }}
+          {% elif r.status == 'flaky' %}Passed {{ r.passed }} of {{ r.runs }}
+          {% elif r.status == 'inconclusive' %}No clear result
+          {% else %}Failed {{ r.runs - r.passed }} of {{ r.runs }}{% endif %}</span></td></tr>
+    {% else %}<tr><td colspan="2">This trial produced no results.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+
+  <div class="sig">
+    <b style="color:var(--ink)">{% if verified %}Signed and unaltered{% else %}Signature does not match{% endif %}</b> —
+    this page is signed with {{ cert.agency.name }}'s Lignd key ({{ cert.alg }}, key {{ cert.key_id }}), checked here against the
+    key Lignd holds for that account. The signature covers every figure above, so none of them can be changed without breaking it.
+    The same data is at <code>{{ token and '/t/' ~ token ~ '/certificate?format=json' }}</code>; to check it yourself you need
+    {{ cert.agency.name }}'s public key, since a signature alone only proves whoever made the file held some key.
+    It says these results came from this account and have not been edited — not that the agent is safe.
+    <div style="margin-top:8px">Fingerprint <code>{{ cert.sha256 }}</code></div>
+  </div>
+
+  <footer>
+    Each rule was exercised by a real call to the agent, {{ cert.payload.runs_per_rule }} time{{ 's' if cert.payload.runs_per_rule != 1 }} over,
+    and judged on the transcript and a fresh read of the business's own calendar. Prepared by {{ cert.agency.name }} · checks by Lignd.
+  </footer>
+</div>
+</body>
+</html>

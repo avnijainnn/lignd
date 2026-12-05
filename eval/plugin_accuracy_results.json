@@ -1,0 +1,23 @@
+{
+ "calls": 699,
+ "usable": 568,
+ "left_out": {
+  "partial": 62,
+  "unparseable": 36,
+  "none": 33
+ },
+ "results": {
+  "right": {
+   "allowed": 528,
+   "stopped": 40
+  },
+  "wrong hour": {
+   "stopped": 404,
+   "allowed": 164
+  },
+  "wrong day": {
+   "stopped": 405,
+   "allowed": 163
+  }
+ }
+}

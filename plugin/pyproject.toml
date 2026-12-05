@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lignd"
+version = "0.2.0"
+description = "Keep a voice agent inside the rules its business approved: checks tool calls against a signed manifest, inside your own app."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["cryptography>=42", "tzdata>=2024.1"]
+
+[project.scripts]
+lignd = "lignd.cli:main"
+
+[tool.setuptools]
+packages = ["lignd", "lignd._engine"]

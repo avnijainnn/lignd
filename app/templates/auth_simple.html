@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}{{ {'forgot': 'Reset password', 'reset': 'Choose a new password', 'invite': 'Join your team'}[view] }}{% endblock %}
+{% block shell %}
+<div class="hero-auth">
+  <section class="l"><div class="brand" style="padding:0 0 24px"><span class="w">lignd</span></div>
+    <div class="claim"><h1>{% if view == 'invite' %}Join {{ agency_name or 'your team' }} on Lignd.{% else %}Back in in a minute.{% endif %}</h1>
+    <p class="muted" style="max-width:52ch;margin-top:14px;font-size:16px">Lignd checks that voice agents kept their promises: the booking landed, the callback happened, the price was right.</p></div></section>
+  <section class="r">
+    {% if view == 'forgot' %}
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><h2>Reset your password</h2>
+      {% if sent %}<div class="flash ok" style="margin-top:16px">If that email has an account, a reset link is on its way. It works for 2 hours.</div>{% endif %}
+      <label>Work email</label><input type="email" name="email" required>
+      <div class="row" style="margin-top:20px"><button class="btn">Send reset link</button><a class="link" href="/login">Back to sign in</a></div></form>
+    {% elif view == 'reset' %}
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><h2>Choose a new password</h2>
+      {% if error %}<div class="flash err" style="margin-top:16px">{{ error }}</div>{% endif %}
+      {% if not dead %}<label>New password (10+ characters)</label><input type="password" name="password" minlength="10" required>
+      <div class="row" style="margin-top:20px"><button class="btn">Save and sign in</button></div>
+      {% else %}<p style="margin-top:16px"><a class="btn" href="/forgot">Get a new link</a></p>{% endif %}</form>
+    {% elif view == 'invite' %}
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><h2>Accept your invitation</h2>
+      {% if error %}<div class="flash err" style="margin-top:16px">{{ error }}</div>{% endif %}
+      {% if not dead %}<p class="muted" style="margin-top:8px">{{ inv.email }} · {{ inv.role }}</p>
+      <label>Your name</label><input type="text" name="name" required>
+      <label>Password (10+ characters)</label><input type="password" name="password" minlength="10" required>
+      <div class="row" style="margin-top:20px"><button class="btn">Join</button></div>{% endif %}</form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

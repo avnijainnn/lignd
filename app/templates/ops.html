@@ -1,0 +1,100 @@
+{% extends "base.html" %}{% block title %}Lignd staff console{% endblock %}
+{% block main %}
+{% set n = o.network %}
+<div class="top"><div><div class="eyebrow">Lignd staff only · every agency · last {{ days }} days</div>
+<h1>Staff console</h1>
+<p class="lede">Is every agency's data arriving, is the worker keeping up, which agencies need a call from us, and how accurate the checks are across the network.</p></div>
+<div class="row" style="gap:6px">{% for k in [7, 30, 90] %}<a class="btn {{ '' if k == days else 'ghost' }} sm" href="/ops?days={{ k }}">{{ k }} days</a>{% endfor %}</div></div>
+
+<div class="grid g4" style="margin-bottom:16px">
+  <div class="card flat stat"><div class="n">{{ n.active_agencies }}<small>/ {{ n.agencies }}</small></div><div class="l">Agencies with calls this week</div>
+    <div class="d">{{ n.clients }} locations · {{ n.at_risk_agencies }} need attention</div></div>
+  <div class="card flat stat"><div class="n">{{ n.calls }}</div><div class="l">Calls checked</div><div class="d">{{ n.checks }} promises checked in records</div></div>
+  <div class="card flat stat"><div class="n">{{ n.kept_rate if n.kept_rate is not none else '—' }}{% if n.kept_rate is not none %}<small>%</small>{% endif %}</div>
+    <div class="l">Network kept-promise rate</div><div class="d">{{ o.cases.open }} open cases · {{ o.cases.overdue }} overdue</div></div>
+  <div class="card flat stat"><div class="n">{{ 'OK' if o.worker == 'ok' else o.worker|capitalize }}</div>
+    <div class="l">Worker heartbeat</div><div class="d">{{ o.jobs.due }} jobs due now · {{ o.jobs.retired }} retired after 5 attempts</div></div>
+</div>
+
+
+{% set r = o.revenue %}
+<div class="grid g4" style="margin-bottom:16px" id="business">
+  <div class="card flat stat"><div class="n">${{ r.mrr }}<small>/mo</small></div><div class="l">Recurring revenue</div><div class="d">{{ r.counts.active }} paying · {{ r.counts.past_due }} card failed · at ${{ r.price }}/location</div></div>
+  <div class="card flat stat"><div class="n">{{ r.counts.trial }}</div><div class="l">On free trial</div><div class="d">{{ r.counts.expired }} trials ended without paying · {{ r.counts.comped }} comped</div></div>
+  <div class="card flat stat"><div class="n">{{ o.funnel.signed_up }}</div><div class="l">Sign-ups, last {{ days }} days</div><div class="d">{{ o.funnel.first_call }} reached a first call · {{ o.funnel.paying }} paying</div></div>
+  <div class="card flat stat"><div class="n" style="font-size:20px">{{ 'Live' if o.stripe_ready else 'Off' }} · {{ 'Live' if o.mail_ready else 'Log only' }} · {{ 'Live' if o.phone_live else 'Simulated' }}</div>
+    <div class="l">Payments · Email · Test line</div><div class="d">set in the server's environment (DEPLOY.md)</div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px"><h3>Sign-up funnel, last {{ days }} days</h3>
+  {% set f = o.funnel %}{% set top = f.signed_up or 1 %}
+  <div class="funnel">{% for k, label in [('signed_up','Signed up'),('platform','Connected a platform'),('client','Added a client'),('first_call','First call received'),('records','Calendar or CRM connected'),('approved','Owner approved rules'),('paying','Paying')] %}
+    <div class="frow"><span>{{ label }}</span><div class="fbar"><i style="width:{{ (100 * f[k] / top)|round|int }}%"></i></div><b>{{ f[k] }}</b></div>{% endfor %}</div>
+  <p class="faint" style="font-size:12.5px;margin-top:8px">Where sign-ups stop is where setup needs work. Agencies with no first call after 2 days get one reminder email automatically.</p></div>
+
+<div class="card" style="margin-bottom:16px" id="accounts"><h3>Accounts</h3>
+  <div class="tablewrap"><table><tr><th>Agency</th><th>Owner</th><th>Plan</th><th>Locations</th><th>Platform</th><th>Setup</th><th>Signed up</th><th></th></tr>
+  {% for x in o.accounts %}<tr><td><b>{{ x.agency.name }}</b></td><td class="muted" style="font-size:12.5px">{{ x.owner }}</td>
+    <td>{{ pill({'active':'verified','comped':'verified','trial':'unknown','past_due':'medium','expired':'contradicted'}.get(x.status.state,'unknown'), x.status.label) }}</td>
+    <td>{{ x.locations }}</td><td class="muted" style="font-size:12.5px">{{ x.platform }}</td>
+    <td>{{ x.setup.done }}/{{ x.setup.total }}{% if x.setup.next %} <span class="faint" style="font-size:12px">next: {{ x.setup.next.title|lower }}</span>{% endif %}</td>
+    <td class="muted">{{ x.agency.created_at|ago }}</td>
+    <td style="white-space:nowrap"><form method="post" action="/ops/agencies/{{ x.agency.id }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="extend"><input type="hidden" name="days" value="14"><button class="btn ghost sm">+14 days</button></form>
+      <form method="post" action="/ops/agencies/{{ x.agency.id }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'uncomp' if x.status.state == 'comped' else 'comp' }}"><button class="btn ghost sm">{{ 'Uncomp' if x.status.state == 'comped' else 'Comp' }}</button></form></td></tr>
+  {% else %}<tr><td colspan="8" class="muted">No agencies have signed up yet.</td></tr>{% endfor %}</table></div></div>
+
+<div class="grid g2" style="margin-bottom:16px">
+  <div class="card"><h3>Phone tests</h3>
+    {% if o.phone_tests %}<table><tr><th>Agency</th><th>Business</th><th>Number</th><th>Result</th></tr>
+    {% for t in o.phone_tests %}<tr><td>{{ t.agency_name }}</td><td>{{ t.business }}{% if t.mode == 'simulated' %} <span class="faint" style="font-size:12px">sim</span>{% endif %}</td><td class="mono" style="font-size:12.5px">{{ t.phone }}</td>
+      <td>{% if t.summary.scenarios %}{{ t.summary.scenarios - t.summary.passed }}/{{ t.summary.scenarios }} failed{% else %}{{ t.status }}{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">None yet.</p>{% endif %}</div>
+  <div class="card"><h3>Outgoing email</h3>
+    {% if o.outbox %}<table><tr><th>To</th><th>What</th><th>Status</th><th></th></tr>
+    {% for m in o.outbox %}<tr><td class="muted" style="font-size:12.5px">{{ m.to_addr }}</td><td>{{ m.subject }}</td><td>{{ pill({'sent':'verified','logged':'unknown','sending':'unknown','failed':'contradicted'}.get(m.status,'unknown'), m.status) }}</td><td class="muted">{{ m.created_at|ago }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Nothing sent yet.</p>{% endif %}
+    {% if not o.mail_ready %}<p class="faint" style="font-size:12.5px;margin-top:8px">Email is in log-only mode: messages are recorded here but not delivered. Set LIGND_SMTP_URL.</p>{% endif %}</div>
+</div>
+<div class="card" style="margin-bottom:16px"><div class="row between"><h3 style="margin:0">Network: calls per day and share of promises kept</h3>
+  <span class="faint" style="font-size:12.5px">bars: calls · line: kept ÷ (kept + broken)</span></div>
+  <div style="margin-top:10px">{{ chart|safe }}</div></div>
+
+<div class="card" style="margin-bottom:16px"><h3>Agencies, those needing attention first</h3>
+  <div class="tablewrap"><table><tr><th>Agency</th><th>Locations</th><th>Calls this week</th><th>Last week</th><th>Kept</th><th>Open cases</th><th>Platforms</th><th>Reviews</th><th>Last call</th><th>Needs</th></tr>
+  {% for a in o.agencies %}<tr><td><b>{{ a.agency.name }}</b>{% if a.agency.is_sandbox %} <span class="faint" style="font-size:12px">sandbox</span>{% endif %}</td>
+    <td>{{ a.clients }}</td><td>{{ a.calls_7 }}</td><td class="muted">{{ a.calls_prev }}</td>
+    <td>{% if a.kept_rate is not none %}{{ a.kept_rate }}% <span class="faint" style="font-size:12px">of {{ a.checks }}</span>{% else %}—{% endif %}</td>
+    <td>{{ a.open_cases }}{% if a.overdue %} <span class="faint" style="font-size:12px">({{ a.overdue }} overdue)</span>{% endif %}</td>
+    <td class="muted" style="font-size:12.5px">{{ a.platforms|join(', ') or '—' }}</td><td>{{ a.reviewed }}</td>
+    <td class="muted">{{ a.last_call|ago if a.last_call else '—' }}</td>
+    <td>{% for r in a.risk %}{{ pill('contradicted', r) }} {% else %}<span class="faint">—</span>{% endfor %}</td></tr>{% endfor %}</table></div></div>
+
+<div class="grid g2" style="margin-bottom:16px">
+  <div class="card"><h3>Delivery by platform, last 7 days</h3>
+    <table><tr><th>Platform</th><th>Calls in</th><th>Rejected</th><th></th></tr>
+    {% for p in o.platforms %}<tr><td>{{ p.label }}</td><td>{{ p.calls }}</td><td>{{ p.rejected }}{% if p.reasons %} <span class="faint" style="font-size:12px">{{ p.reasons|dictsort|map('join', ': ')|join(', ') }}</span>{% endif %}</td>
+      <td>{{ pill({'ok':'verified','degraded':'unknown','failing':'contradicted'}[p.status], p.status) }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No deliveries this week.</td></tr>{% endfor %}</table>
+    <h3 style="margin-top:16px">Connections silent for 2+ days</h3>
+    {% if o.quiet_connections %}<table><tr><th>Agency</th><th>Platform</th><th>Last delivery</th></tr>
+    {% for c in o.quiet_connections %}<tr><td>{{ c.agency_name }}</td><td>{{ c.provider }} · {{ c.name }}</td><td class="muted">{{ c.last_event_at|ago if c.last_event_at else 'never' }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">None.</p>{% endif %}</div>
+  <div class="card"><h3>Precision per check, from agency reviews</h3>
+    {% set rv = o.precision|selectattr('reviewed')|list %}
+    {% if rv %}<table><tr><th>Check</th><th>Flagged</th><th>Reviewed</th><th>Real</th></tr>
+    {% for p in rv %}<tr><td>{{ p.type|replace('_',' ') }}</td><td>{{ p.total }}</td><td>{{ p.reviewed }}</td><td><b>{{ p.precision }}%</b></td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">No reviews yet in this period.</p>{% endif %}
+    <p class="faint" style="font-size:12.5px;margin-top:8px">Checks below 80% here are the first candidates for recalibration, and their confirmed cases are the labels to train on.</p></div>
+</div>
+
+<div class="grid g2">
+  <div class="card"><h3>Benchmarks by business type</h3>
+    <p class="muted" style="font-size:13px">Shown to agencies only when {{ o.benchmarks.min_agencies }} or more agencies contribute. Sandbox agencies count here, never in what agencies see.</p>
+    <table><tr><th>Type</th><th>Agencies</th><th>Locations</th><th>Median kept</th><th>Shown to agencies</th></tr>
+    {% for k, v in o.benchmarks.verticals|dictsort %}<tr><td>{{ v.label }}</td><td>{{ v.agencies }}</td><td>{{ v.clients }}</td>
+      <td>{{ v.quartiles.median ~ '%' if v.quartiles else '—' }}</td><td>{{ pill('verified','yes') if v.published else pill('unknown','not yet') }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No location has 10+ record checks in this period.</td></tr>{% endfor %}</table></div>
+  <div class="card"><h3>Gate across the network</h3>
+    <table><tr><th>Mode</th><th>Locations</th></tr>{% for m in ['enforce', 'shadow', 'off'] %}<tr><td>{{ m }}</td><td>{{ o.coverage.gate_modes.get(m, 0) }}</td></tr>{% endfor %}</table>
+    <table style="margin-top:10px"><tr><th>Coverage</th><th>Locations</th></tr>{% for k, v in o.coverage.coverage|dictsort %}<tr><td>{{ k|replace('_',' ') }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+</div>
+{% endblock %}

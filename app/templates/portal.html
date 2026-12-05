@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ s.client.name }} — phone agent report</title>
+<style>
+  :root{--brand:{{ s.brand.color }};--ink:#1c1a17;--faint:#6b665c;--line:#e4dfd3;--bg:#faf8f4}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:40px 22px 64px}
+  header{display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--brand);padding-bottom:16px;margin-bottom:28px}
+  header img{height:38px;width:auto}
+  header .who{font-weight:700;font-size:18px;color:var(--brand)}
+  h1{font-size:30px;line-height:1.2;margin:0 0 6px}
+  .sub{color:var(--faint);margin:0 0 30px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:34px}
+  .c{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
+  .c .n{font-size:28px;font-weight:700;line-height:1.1}
+  .c .l{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);margin-bottom:6px}
+  .c .d{font-size:13px;color:var(--faint);margin-top:4px}
+  h2{font-size:19px;margin:0 0 12px}
+  ul{list-style:none;margin:0;padding:0}
+  li{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+  li .cat{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--brand);font-weight:700;margin-bottom:4px}
+  li .when{font-size:13px;color:var(--faint);margin-top:4px}
+  .none{background:#fff;border:1px solid var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--faint)}
+  footer{margin-top:38px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
+  @media (max-width:620px){.cards{grid-template-columns:1fr}}
+  @media print{body{background:#fff}.wrap{padding:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    {% if s.brand.logo %}<img src="{{ s.brand.logo }}" alt="{{ s.brand.name }}">{% endif %}
+    <div class="who">{{ s.brand.name }}</div>
+  </header>
+
+  <h1>{{ s.client.name }}: what your phone agent promised, and what actually happened</h1>
+  <p class="sub">Last {{ s.days }} days · {{ s.calls }} call{{ 's' if s.calls != 1 }} answered by your AI receptionist.</p>
+
+  <div class="cards">
+    <div class="c"><div class="l">Promises kept</div>
+      <div class="n">{% if s.promises_kept.den %}{{ s.promises_kept|pct }}{% else %}—{% endif %}</div>
+      <div class="d">{{ s.promises_kept.num }} of {{ s.promises_kept.den }} checked against your calendar and records</div></div>
+    <div class="c"><div class="l">Issues found</div><div class="n">{{ s.issues_found }}</div>
+      <div class="d">caught and passed to {{ s.brand.name }}</div></div>
+    <div class="c"><div class="l">Issues fixed</div><div class="n">{{ s.issues_fixed }}</div>
+      <div class="d">re-checked against your records after the fix</div></div>
+  </div>
+
+  <h2>What we caught</h2>
+  {% if s.issues %}
+  <ul>
+    {% for i in s.issues %}
+    <li><div class="cat">{{ i.category_label }}</div>{{ i.summary }}
+      <div class="when">{{ i.created_at|ago }}</div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="none">Nothing went wrong that we could confirm in this period. Every promise we could check was kept.</div>
+  {% endif %}
+
+  <footer>
+    Every line above was checked against your own calendar and contact records, not against what the agent said on the call.
+    Where we could not get enough evidence to be sure, we leave it out rather than guess.
+    {% if s.at_risk != '$0' %} Bookings at stake in the issues above: about {{ s.at_risk }}, estimated from your average booking value.{% endif %}
+    <div style="margin-top:8px">Prepared by {{ s.brand.name }} · verification by Lignd</div>
+  </footer>
+</div>
+</body>
+</html>

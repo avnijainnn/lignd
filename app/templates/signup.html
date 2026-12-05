@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Create agency{% endblock %}
+{% block shell %}
+<div class="hero-auth">
+  <section class="l">
+    <div class="brand" style="padding:0 0 24px"><span class="w">lignd</span></div>
+    <div class="claim"><h1>Know your voice agents kept their promises.</h1>
+    <p class="muted" style="max-width:52ch;margin-top:14px;font-size:16px">Free for 14 days, no card needed. Works with Retell, Vapi, HighLevel, ElevenLabs, Synthflow, Bland and custom builds.
+    Lignd only reads: it checks each call against the business's own calendar or CRM and never changes anything.</p>
+    <ul class="muted" style="margin-top:14px;line-height:1.9"><li>Connect in about 10 minutes, or test with just a phone number</li><li>See bookings the agent said it made that never landed</li><li>Send each business a monthly scorecard under your brand</li></ul></div>
+  </section>
+  <section class="r">
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>Start your free trial</h2>
+      {% if error %}<div class="flash err" style="margin-top:16px">{{ error }}</div>{% endif %}
+      <label>Agency name</label><input type="text" name="agency" value="{{ f.agency or '' }}" required>
+      <label>Your name</label><input type="text" name="name" value="{{ f.name or '' }}" required>
+      <label>Work email</label><input type="email" name="email" value="{{ f.email or '' }}" required>
+      <label>Password (10+ characters)</label><input type="password" name="password" minlength="10" required>
+      <div class="row" style="margin-top:20px"><button class="btn">Start free trial</button><a class="link" href="/login">Sign in instead</a></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

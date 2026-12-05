@@ -1,0 +1,7 @@
+{
+  "name": "Bright Smile Dental",
+  "timezone": "America/Chicago",
+  "agent_ids": ["agent_0123abcd"],
+  "records": {"system": "highlevel", "location_id": "YOUR_LOCATION_ID", "calendars": ["YOUR_CALENDAR_ID"], "token_env": "HL_TOKEN"},
+  "policy": {"deliverable_promises": ["sms_confirmation", "callback"], "callback_sla_hours": 2}
+}

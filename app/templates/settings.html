@@ -1,0 +1,103 @@
+{% extends "base.html" %}{% block title %}Settings{% endblock %}
+{% block main %}
+<div class="top"><div><div class="eyebrow">{{ agency.name }}</div><h1>Settings</h1></div></div>
+{% if new_key %}<div class="ev" style="margin-bottom:16px"><div class="k">New API key — shown once</div><div class="row between"><div class="v ok">{{ new_key }}</div><button class="btn sm" data-copy="{{ new_key }}">Copy</button></div></div>{% endif %}
+<div class="card" style="margin-bottom:16px"><div class="row between" style="align-items:flex-start">
+  <div><h3 style="margin:0">What the platforms have sent</h3>
+    <p class="muted" style="max-width:68ch">Every delivery, whether Lignd kept it or not. A webhook can be working perfectly
+      while every call is dropped, because the agent id in the payload is not registered to a client here — from the inbox that
+      looks exactly like silence. Check this page right after pasting the URL.</p></div>
+  {% if hook_counts %}<div style="text-align:right;white-space:nowrap">{% for k, n in hook_counts|dictsort %}<div class="faint" style="font-size:12.5px">{{ n }} {{ k|replace('_',' ') }}</div>{% endfor %}</div>{% endif %}
+</div>
+{% if hooks %}
+{% set why = {'ingested': 'Kept and queued for checking.',
+              'duplicate': 'Already had this call: the platform sent it twice, which is normal.',
+              'unknown_agent': 'No client here has that agent id. Add it to the client, or fix the agent ID on the client page.',
+              'bad_signature': 'The signature did not match. Check the Retell API key or the Vapi secret above.',
+              'ignored_event': 'Not an event Lignd acts on. Only call_ended and call_analyzed are used.',
+              'missing_ids': 'The payload had no call id or agent id. Send the full call object, not arguments only.'} %}
+<div class="tablewrap" style="margin-top:4px"><table>
+  <thead><tr><th>When</th><th>Event</th><th>Call</th><th>Outcome</th><th>What it means</th></tr></thead>
+  <tbody>
+  {% for h in hooks %}
+  <tr><td class="muted">{{ h.received_at|ago }}</td>
+      <td class="mono" style="font-size:12.5px">{{ h.event or '—' }}</td>
+      <td class="mono" style="font-size:12.5px">{{ (h.call_id or '—')|truncate(16, true, '…') }}</td>
+      <td>{{ pill('verified' if h.outcome == 'ingested' else ('dismissed' if h.outcome in ('duplicate','ignored_event') else 'high'), h.outcome|replace('_',' ')) }}</td>
+      <td class="faint" style="font-size:12.5px">{{ why.get(h.outcome, '') }}</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+{% else %}
+<div class="empty" style="padding:18px"><h3 style="margin:0 0 4px">Nothing has arrived yet</h3>
+  <p class="muted" style="margin:0">Paste one of the URLs below into Retell or Vapi. The first call that ends will show up here.</p></div>
+{% endif %}
+</div>
+
+<div class="grid g2">
+  <div class="card"><h3>Retell</h3>
+    <p class="muted">Webhook URL (enable <span class="mono">call_ended</span> and <span class="mono">call_analyzed</span>; Lignd merges the two into one call). Lignd verifies <span class="mono">x-retell-signature</span> on the raw body and rejects anything unsigned.</p>
+    <div class="row" style="margin-top:10px"><code style="background:var(--surface-2);padding:8px 10px;border-radius:8px;word-break:break-all;flex:1">{{ webhook }}</code><button class="btn ghost sm" data-copy="{{ webhook }}">Copy</button></div>
+    {% if u.role=='owner' %}<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retell">
+      <label>Retell API key {{ pill('verified','saved') if has_retell else pill('unknown','not set') }}</label><input type="password" name="retell_key" autocomplete="off" placeholder="key_…"><button class="btn ghost sm" style="margin-top:10px">Save</button></form>{% endif %}
+  </div>
+  <div class="card"><h3>Vapi</h3>
+    <p class="muted">Set this as the assistant's Server URL and enable <span class="mono">end-of-call-report</span>. Add a Custom Credential with the same secret: Bearer token, legacy <span class="mono">X-Vapi-Secret</span>, or HMAC-SHA256 in <span class="mono">x-signature</span>. Unauthenticated posts are rejected. Use the Vapi assistant ID as the client's agent ID.</p>
+    <div class="row" style="margin-top:10px"><code style="background:var(--surface-2);padding:8px 10px;border-radius:8px;word-break:break-all;flex:1">{{ vapi_webhook }}</code><button class="btn ghost sm" data-copy="{{ vapi_webhook }}">Copy</button></div>
+    {% if u.role=='owner' %}<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="vapi">
+      <label>Server URL secret {{ pill('verified','saved') if has_vapi else pill('unknown','not set') }}</label><input type="password" name="vapi_secret" autocomplete="off">
+      <label>Vapi private API key (read-only use: assistant prompt and tools)</label><input type="password" name="vapi_key" autocomplete="off"><button class="btn ghost sm" style="margin-top:10px">Save</button></form>{% endif %}
+  </div>
+  <div class="card" id="platforms" style="grid-column:1/-1"><h3>Voice platforms</h3>
+    <p class="muted" style="max-width:80ch">Retell and Vapi are above. Any other platform sends its finished calls to Lignd through an adapter: HighLevel Voice AI, ElevenLabs, Synthflow, Bland, Lignd's own call format (for custom builds, n8n, Zapier or Make), or a field map for a platform with no adapter yet. Each connection has its own secret; Lignd rejects anything that does not verify against one.</p>
+    {% if connections %}
+    <table style="margin-top:8px"><tr><th>Platform</th><th>Name</th><th>Webhook URL</th><th>Last delivery</th><th></th></tr>
+    {% for c in connections %}{% set url = ingest_base ~ '/' ~ c.provider ~ '/' ~ webhook_key %}
+      <tr><td>{{ c.label }}</td><td>{{ c.name }}</td>
+        <td><div class="row"><code style="background:var(--surface-2);padding:6px 8px;border-radius:8px;word-break:break-all;font-size:12px">{{ url }}</code><button class="btn ghost sm" data-copy="{{ url }}">Copy</button></div></td>
+        <td class="muted">{% if c.last_event_at %}{{ c.last_event_at[:16]|replace('T',' ') }} · {{ c.last_outcome }} · {{ c.events }} total{% else %}none yet{% endif %}</td>
+        <td>{% if u.role=='owner' %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="disconnect"><input type="hidden" name="conn_id" value="{{ c.id }}"><button class="btn ghost sm">Turn off</button></form>{% endif %}</td></tr>
+    {% endfor %}</table>{% endif %}
+    {% if u.role=='owner' %}
+    <details style="margin-top:12px"><summary class="btn ghost sm" style="display:inline-block">Connect a platform</summary>
+      <form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="connect">
+        <div class="grid g2">
+          <label>Platform <select name="provider">{% for k, a in adapters.items() %}<option value="{{ k }}">{{ a.label }}</option>{% endfor %}</select></label>
+          <label>Name (to tell accounts apart) <input type="text" name="name" placeholder="e.g. Main ElevenLabs workspace"></label>
+          <label>Signing secret / shared secret <input type="password" name="secret" autocomplete="off"></label>
+          <label>HighLevel marketplace public key (optional, PEM) <textarea name="public_key" rows="2" class="mono"></textarea></label>
+        </div>
+        <label>Settings JSON (optional; required for "Other platform": the field map, see README) <textarea name="config" rows="3" class="mono" placeholder='{"fields": {"call_id": "data.id", "agent_id": "data.agent", "transcript": "data.messages", "turn_role": "role", "turn_text": "text"}, "auth": {"type": "bearer"}}'></textarea></label>
+        <button class="btn" style="margin-top:8px">Connect</button>
+      </form>
+      <div class="muted" style="margin-top:10px;font-size:13px">{% for k, a in adapters.items() %}<p style="margin:6px 0"><b>{{ a.label }}.</b> {{ a.setup }} Client agent ID: {{ a.agent_id_hint }}. Webhook URL: <span class="mono" style="word-break:break-all">{{ ingest_base }}/{{ k }}/{{ webhook_key }}</span>.{% if a.tool_calls != 'full' %} <i>Its webhook does not carry the agent's {{ 'tool calls' if a.tool_calls == 'none' else 'booking times' }}, so Lignd reads promises from the conversation and confirms them in the record system.</i>{% endif %}</p>{% endfor %}</div>
+    </details>{% endif %}
+  </div>
+  <div class="card"><h3>Other voice agents (gate)</h3>
+    <p class="muted">For Pipecat, LiveKit, Bolna, Sarvam and anything else that can call a URL: send tool calls to the generic gate with <span class="mono">Authorization: Bearer &lt;gate secret&gt;</span>. Vocode external actions use the Vocode URL with the gate secret as the action's signature secret. Add <span class="mono">?agent_id=…</span> when the request carries no call object.</p>
+    <div class="row" style="margin-top:10px"><code style="background:var(--surface-2);padding:8px 10px;border-radius:8px;word-break:break-all;flex:1">{{ gate_generic }}</code><button class="btn ghost sm" data-copy="{{ gate_generic }}">Copy</button></div>
+    <div class="row" style="margin-top:6px"><code style="background:var(--surface-2);padding:8px 10px;border-radius:8px;word-break:break-all;flex:1">{{ gate_vocode }}</code><button class="btn ghost sm" data-copy="{{ gate_vocode }}">Copy</button></div>
+    {% if u.role=='owner' %}{% if gate_secret %}<div class="row" style="margin-top:10px"><code style="background:var(--surface-2);padding:8px 10px;border-radius:8px;word-break:break-all;flex:1">{{ gate_secret }}</code><button class="btn ghost sm" data-copy="{{ gate_secret }}">Copy secret</button></div>{% endif %}
+    <form method="post" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="gate_secret"><button class="btn ghost sm">{{ 'Rotate gate secret' if gate_secret else 'Create gate secret' }}</button></form>{% endif %}
+  </div>
+  <div class="card"><h3>HighLevel</h3>
+    <p class="muted">Agency-level fallback token; per-client tokens on the client form take precedence. Grant read-only scopes only. Lignd has no code path that writes to HighLevel.</p>
+    {% if u.role=='owner' %}<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="highlevel">
+      <label>Private integration token {{ pill('verified','saved') if has_hl else pill('unknown','not set') }}</label><input type="password" name="hl_token" autocomplete="off"><button class="btn ghost sm" style="margin-top:10px">Save</button></form>{% endif %}
+  </div>
+  <div class="card"><h3>Team</h3>
+    {% for x in users %}<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span>{{ x.name }} <span class="muted">{{ x.email }}</span></span>{{ pill('client' if x.role=='owner' else 'unknown', x.role) }}</div>{% endfor %}
+    {% for i in invites %}<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span class="muted">{{ i.email }} · invited {{ i.created_at|ago }}</span>{{ pill('unknown', 'pending ' ~ i.role) }}</div>{% endfor %}
+    {% if u.role=='owner' %}<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="invite">
+      <div class="grid g2"><input type="email" name="email" placeholder="Teammate's email" required>
+      <select name="role"><option value="operator">Operator: works the inbox and cases</option><option value="viewer">Viewer: read-only</option><option value="owner">Owner: settings and billing</option></select></div>
+      <button class="btn ghost sm" style="margin-top:10px">Send invitation</button>
+      {% if invite_link %}<p class="faint" style="font-size:12.5px;margin-top:8px">Invitation link (also emailed): <code class="mono wrap">{{ invite_link }}</code></p>{% endif %}</form>{% endif %}
+  </div>
+  <div class="card"><h3>Signing keys & API</h3>
+    {% for k in keys %}<div style="padding:8px 0;border-top:1px solid var(--line)"><b class="mono">{{ k.key_id }}</b> <span class="muted">ed25519 · {{ k.created_at|ago }}</span><div class="mono faint" style="font-size:11.5px;word-break:break-all">{{ k.public_key }}</div></div>{% endfor %}
+    <p class="muted" style="margin-top:8px;font-size:13px">Private keys are encrypted at rest with <span class="mono">LIGND_SECRET_KEY</span>. Move them to a managed secrets store before production.</p>
+    {% if u.role=='owner' %}<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="apikey"><button class="btn ghost sm">Generate API key</button></form>{% endif %}
+    <p class="muted" style="margin-top:10px;font-size:13px">Worker: {% if hb %}last tick {{ hb.at|ago }}{% else %}not seen{% endif %} · <a class="link" href="/health">health</a></p>
+  </div>
+</div>
+{% endblock %}
