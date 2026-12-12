@@ -7,7 +7,7 @@
 What it does. For every call it extracts the commitments (book, reschedule, cancel, promised text, promised callback),
 reads the partner's calendar or CRM once, now, and reports what matched, what didn't and why. It is the same Monitor
 code the product runs, pointed at a throwaway database, so nothing is written anywhere the partner can see:
-  - the database is a new temporary SQLite file (kept with --keep-db, so you can open the dashboard on it);
+  - the database is temporary (only a completed replay with --keep-db leaves it available for the dashboard);
   - every record-system adapter is read-only by construction (GET requests only);
   - no alerts are sent.
 
@@ -24,7 +24,8 @@ Config (JSON). Tokens are read from environment variables, never from the file:
       "policy": {"deliverable_promises": ["sms_confirmation", "callback"], "callback_sla_hours": 2}
     }
   records.system is one of highlevel, google_calendar, calcom, calendly, hubspot, salesforce, open_dental, nexhealth.
-  Any other keys in "records" are passed to that adapter as its settings (e.g. google_calendar: calendar_id).
+  HighLevel needs a location and at least one calendar. For Google Calendar set calendar_id to the permanent ID.
+  Both check the selected calendar IDs and IANA timezone. Other adapters perform a connectivity check only.
 
 Limits.
   - The read happens now, not 2/15/60 minutes after each call. v2: a record whose update time is after the call is
@@ -41,10 +42,12 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import sys
 import tempfile
 import time
 from collections import Counter
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -53,7 +56,7 @@ RETELL_BASE = 'https://api.retellai.com'
 
 
 # --------------------------------------------------------------------------- reading calls
-def load_calls(path: Path) -> list[dict]:
+def load_calls(path: Path, skipped: Counter | None = None) -> list[dict]:
     """Every call in a file, a JSONL file or a directory of them, as Lignd ingest payloads."""
     files = sorted(p for p in path.rglob('*') if p.suffix in ('.json', '.jsonl')) if path.is_dir() else [path]
     out = []
@@ -64,31 +67,36 @@ def load_calls(path: Path) -> list[dict]:
         except ValueError:
             docs = [json.loads(line) for line in text.splitlines() if line.strip()]
         for d in docs:
-            out.extend(_payloads(d))
+            out.extend(_payloads(d, skipped))
     return out
 
 
-def _payloads(d) -> list[dict]:
+def _payloads(d, skipped: Counter | None = None) -> list[dict]:
     from app.integrations import vapi
     if isinstance(d, list):
-        return [p for x in d for p in _payloads(x)]
+        return [p for x in d for p in _payloads(x, skipped)]
     if not isinstance(d, dict):
+        if skipped is not None:
+            skipped['unsupported input'] += 1
         return []
     for key in ('items', 'calls', 'data'):                   # list wrappers from exports and list endpoints
         if isinstance(d.get(key), list):
-            return _payloads(d[key])
+            return _payloads(d[key], skipped)
     msg = d.get('message') if isinstance(d.get('message'), dict) else None
     if (msg or d).get('type') == 'end-of-call-report':     # Vapi webhook message
         p = vapi.to_ingest_payload(d)
-        return [dict(p, source='vapi')] if p and p.get('call') else []
-    if isinstance(d.get('call'), dict):                       # Retell webhook payload
+        if p and p.get('call'):
+            return [dict(p, source='vapi')]
+    elif isinstance(d.get('call'), dict):                     # Retell webhook payload
         return [{'event': 'call_ended', 'call': d['call'], 'source': 'retell'}]
-    if d.get('call_id'):                                      # Retell call object
+    elif d.get('call_id'):                                    # Retell call object
         return [{'event': 'call_ended', 'call': d, 'source': 'retell'}]
+    if skipped is not None:
+        skipped['unsupported input'] += 1
     return []
 
 
-def fetch_retell(agent_ids: list[str], days: int, key: str, pace: float) -> list[dict]:
+def fetch_retell(agent_ids: list[str], days: int, key: str, pace: float, skipped: Counter) -> list[dict]:
     """Calls from the last `days` days: list them (POST /v3/list-calls), then read each one (GET /v2/get-call),
     because the list omits transcripts."""
     from app.http import get, post
@@ -115,6 +123,7 @@ def fetch_retell(agent_ids: list[str], days: int, key: str, pace: float) -> list
         if r.status_code == 200:
             calls.append(r.json())
         else:
+            skipped['Retell call unavailable'] += 1
             print(f'  get-call {cid}: HTTP {r.status_code}', file=sys.stderr)
         if i % 50 == 0:
             print(f'  {i}/{len(ids)}', file=sys.stderr)
@@ -133,7 +142,13 @@ def setup(db, cfg: dict, first_start: datetime | None, password: str) -> tuple[i
     token = os.environ.get(env_name) if env_name else None
     if env_name and not token:
         raise SystemExit(f'{env_name} is not set; export the {system} token first.')
-    cals = [{'id': c} if isinstance(c, str) else c for c in rec.pop('calendars', [])]
+    default = [rec['calendar_id']] if system == 'google_calendar' and rec.get('calendar_id') else []
+    selected = rec.pop('calendars', default)
+    if not isinstance(selected, list):
+        raise accounts.AccountError('Specify calendars as a list of calendar IDs.')
+    cals = [{'id': c} if isinstance(c, str) else c for c in selected]
+    if any(not isinstance(c, dict) or not isinstance(c.get('id'), str) or not c['id'].strip() for c in cals):
+        raise accounts.AccountError('Every selected calendar needs an ID.')
     client_ids = []
     for agent in cfg['agent_ids']:
         kw = dict(name=cfg['name'] if len(cfg['agent_ids']) == 1 else f"{cfg['name']} · {agent}", retell_agent_id=agent,
@@ -159,10 +174,21 @@ def setup(db, cfg: dict, first_start: datetime | None, password: str) -> tuple[i
 
 
 def preflight(db, client_id: int) -> tuple[bool, str]:
+    from app import onboarding
     from app.integrations.highlevel import CRMError, crm_for
+    from app.integrations.records import source_key
     client = db.one('SELECT * FROM clients WHERE id=?', client_id)
+    if source_key(client) in ('highlevel', 'google_calendar'):
+        checks = onboarding.record_checks(db, client)
+        if checks['location']['status'] != 'ok':
+            return False, checks['location']['detail']
+        errors = [checks[k]['detail'] for k in ('calendars', 'timezone') if checks[k]['status'] != 'ok']
+        if errors:
+            return False, ' '.join(errors)
+        return True, 'Selected calendars and timezone confirmed.'
     try:
-        return True, str(crm_for(db, client).ping())
+        crm_for(db, client).ping()
+        return True, 'Connectivity only. Calendar IDs and timezone were not checked.'
     except CRMError as e:
         return False, f'{e.kind}: {e}'
     except Exception as e:
@@ -173,6 +199,8 @@ def preflight(db, client_id: int) -> tuple[bool, str]:
 def diagnose(f: dict, obs: dict | None, tz: str) -> dict:
     """v2 wrapper: a plain mismatch that rests only on today's record (no update time) is 'historical outcome
     unavailable'. A recognisable shape (timezone shift, near miss) keeps its bucket, flagged historical."""
+    if f.get('state') == 'needs_review':
+        return {'bucket': 'needs_review', 'hint': 'Review the reading before accepting any calendar or CRM verdict.'}
     out = _diagnose(f, obs, tz)
     reason = (obs or {}).get('reason') or f['reason'] or ''
     if 'historical read' in reason:
@@ -255,45 +283,64 @@ def main():
     ap.add_argument('--out', default='replay_report.json')
     ap.add_argument('--keep-db', action='store_true', help='keep the throwaway database to open the dashboard on it')
     a = ap.parse_args()
+    if a.limit is not None and a.limit < 0:
+        ap.error('--limit must be non-negative')
 
     cfg = json.loads(Path(a.config).read_text())
     for k in ('name', 'timezone', 'agent_ids'):
         if not cfg.get(k):
             raise SystemExit(f'config is missing "{k}"')
 
-    work = Path(tempfile.mkdtemp(prefix='lignd_replay_'))
     key_given = bool(os.environ.get('LIGND_SECRET_KEY'))
-    os.environ.setdefault('LIGND_SECRET_KEY', secrets.token_urlsafe(32))     # this run only: encrypts the token in the temp db
-    os.environ.update({'DATABASE_URL': f'sqlite:///{work}/replay.db', 'LIGND_DEMO_MODE': 'false', 'LIGND_INLINE_WORKER': 'false'})
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from app import pipeline, verify
-    from app.db import parse_iso, set_db
+    os.environ.setdefault('LIGND_SECRET_KEY', secrets.token_urlsafe(32))
+    work = Path(tempfile.mkdtemp(prefix='lignd_replay_'))
+    keep = False
+    try:
+        os.environ.update({'DATABASE_URL': f'sqlite:///{work}/replay.db', 'LIGND_DEMO_MODE': 'false', 'LIGND_INLINE_WORKER': 'false'})
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from app.db import Database
+
+        db = Database(os.environ['DATABASE_URL'])
+        with closing(db.conn):
+            db.init()
+            status = _replay(db, a, cfg, work, key_given)
+        keep = a.keep_db and not a.check_only and status == 0
+        return status
+    finally:
+        if not keep:
+            shutil.rmtree(work)
+
+
+def _replay(db, a, cfg, work, key_given):
+    from app import accounts, pipeline, verify
 
     # 1. calls
+    skipped = Counter()
     payloads = []
     if not a.check_only:
         if a.retell_days:
             key = os.environ.get('RETELL_API_KEY')
             if not key:
                 raise SystemExit('Set RETELL_API_KEY to pull calls from Retell.')
-            raw = fetch_retell(cfg['agent_ids'], a.retell_days, key, a.pace)
+            raw = fetch_retell(cfg['agent_ids'], a.retell_days, key, a.pace, skipped)
             if a.save_calls:
                 Path(a.save_calls).write_text(json.dumps(raw))
                 print(f'Saved {len(raw)} calls to {a.save_calls}; replay them with --calls {a.save_calls}', file=sys.stderr)
-            payloads = [p for c in raw for p in _payloads(c)]
+            payloads = _payloads(raw, skipped)
         elif a.calls:
-            payloads = load_calls(Path(a.calls))
+            payloads = load_calls(Path(a.calls), skipped)
         else:
             raise SystemExit('Give --calls FILE, --retell-days N or --check-only.')
+    # Each export entry or listed Retell call contributes exactly once, even if its detail was unavailable.
+    calls_read = len(payloads) + sum(skipped.values())
     cutoff = datetime.now(timezone.utc) - timedelta(days=a.since_days)
 
     def started(p):
         ts = p['call'].get('start_timestamp')
         try:
             return datetime.fromtimestamp(int(ts) / 1000, timezone.utc) if ts is not None else None
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError, OSError):
             return None
-    skipped = Counter()
     kept = []
     for p in payloads:
         s = started(p)
@@ -302,31 +349,33 @@ def main():
             continue
         kept.append(p)
     kept.sort(key=lambda p: started(p) or datetime.max.replace(tzinfo=timezone.utc))
-    if a.limit:
+    if a.limit is not None and len(kept) > a.limit:
+        skipped['over --limit'] += len(kept) - a.limit
         kept = kept[:a.limit]
     first = min((s for s in map(started, kept) if s), default=None)
 
     # 2. throwaway account + connection check
-    db = set_db(os.environ['DATABASE_URL'])
     password = secrets.token_urlsafe(12)
-    aid, client_ids = setup(db, cfg, first, password)
-    ok, detail = preflight(db, client_ids[0])
+    try:
+        aid, client_ids = setup(db, cfg, first, password)
+        ok, detail = preflight(db, client_ids[0])
+    except accounts.AccountError as exc:
+        ok, detail = False, str(exc)
     system = (cfg.get('records') or {}).get('system', 'highlevel')
     print(f"Record system: {system} · connection: {'OK' if ok else 'FAILED'} ({detail})")
     if not ok:
-        print('Fix the connection first: check the token, its scopes, and the location or calendar ids in the config.')
+        print('Check the token, scopes, location, calendar IDs and timezone in the config.')
         return 2
     if a.check_only:
         return 0
 
     # 3. replay
-    calls_out, n_ingested = [], 0
+    calls_out = []
     for i, p in enumerate(kept, 1):
         r = pipeline.ingest(db, aid, {'event': p['event'], 'call': p['call']}, source=p.get('source', 'retell'))
         if r.get('status') != 'ingested':
             skipped[r.get('reason') or r.get('status')] += 1
             continue
-        n_ingested += 1
         res = pipeline.process_call(db, r['call_id'])
         call = db.one('SELECT * FROM calls WHERE id=?', r['call_id'])
         client = db.one('SELECT * FROM clients WHERE id=?', call['client_id'])
@@ -345,9 +394,10 @@ def main():
                 continue
             obs = db.one('SELECT * FROM observations WHERE finding_id=? ORDER BY id DESC', f['id'])
             pr = json.loads(f['promised'] or '{}')
-            state = f['held_state'] or f['state']
+            # A held observation is only a proposed verdict. Count the actual review state.
+            state = f['state']
             item = {'type': f['type'], 'action': pr.get('action'), 'promised_start': pr.get('start_at'),
-                    'contact_id': pr.get('contact_id'), 'state': state, 'reason': (obs or {}).get('reason') or f['reason']}
+                    'contact_id': pr.get('contact_id'), 'state': state, 'reason': f['reason'] or (obs or {}).get('reason')}
             if state != 'verified':
                 item.update(diagnose(f, obs, client['timezone']))
             entry['commitments'].append(item)
@@ -361,11 +411,12 @@ def main():
     states = Counter(c['state'] for c in items)
     buckets = Counter(c.get('bucket') for c in items if c['state'] != 'verified')
     kinds = Counter(f"{c['type']}:{c.get('action') or ''}".rstrip(':') for c in items)
-    print(f"\nCalls: {len(payloads)} read · {n_ingested} replayed · {sum(skipped.values())} skipped"
+    print(f"\nCalls: {calls_read} read · {len(calls_out)} replayed · {sum(skipped.values())} skipped"
           + (f" ({', '.join(f'{k}: {v}' for k, v in skipped.items())})" if skipped else ''))
     print(f"Commitments checked: {len(items)}  ({', '.join(f'{k} {v}' for k, v in kinds.most_common())})")
     print('Outcomes: ' + ', '.join(f'{k} {v}' for k, v in states.most_common()))
-    labels = {'mismatch': 'record disagrees with the call', 'timezone': 'off by whole hours (timezone?)',
+    labels = {'needs_review': 'awaiting human review',
+              'mismatch': 'record disagrees with the call', 'timezone': 'off by whole hours (timezone?)',
               'old_not_cancelled': 'rescheduled, old appointment still active', 'text_not_sent': 'promised text not found',
               'changed_after_call': 'the business changed it after the call (not a broken promise)',
               'historical_unavailable': 'historical outcome unavailable (only today\'s record could be read)',
@@ -391,7 +442,8 @@ def main():
     if other:
         print('\nTranscript findings (no record read needed): ' + ', '.join(f'{k} {v}' for k, v in other.most_common()))
     report = {'generated_at': datetime.now(timezone.utc).isoformat(), 'partner': cfg['name'], 'record_system': system,
-              'read_once_now': True, 'calls_read': len(payloads), 'calls_replayed': n_ingested, 'skipped': dict(skipped),
+              'read_once_now': True, 'calls_read': calls_read, 'calls_replayed': len(calls_out),
+              'calls_skipped': sum(skipped.values()), 'skipped': dict(skipped),
               'outcomes': dict(states), 'not_verified_by_cause': dict(buckets), 'calls': calls_out}
     Path(a.out).write_text(json.dumps(report, indent=1, default=str))
     print(f'\nFull report: {a.out}')
@@ -402,9 +454,6 @@ def main():
         if not key_given:
             print('  Set LIGND_SECRET_KEY before the run next time: this run generated its own key, so the dashboard '
                   'cannot decrypt the stored token. Findings and reports still open.')
-    else:
-        import shutil
-        shutil.rmtree(work, ignore_errors=True)
     return 0
 
 

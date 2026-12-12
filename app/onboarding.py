@@ -173,9 +173,46 @@ def _check(status, text):
     return {'status': status, 'detail': text}
 
 
+def record_checks(db, client):
+    """Read the selected calendar scope without looking up a voice agent or storing a setup probe."""
+    from .integrations.highlevel import CRMError, crm_for
+
+    scope = _scope(client)
+    sandbox = bool(client['is_sandbox'])
+    result = {}
+    try:
+        google = scope['system'] == 'google_calendar' and not sandbox
+        if scope['system'] not in ('highlevel', 'google_calendar') and not sandbox:
+            raise CRMError('This connection check supports HighLevel and Google Calendar.')
+        if google and not scope['calendar_id']:
+            raise CRMError('Enter the Google Calendar ID for this client.')
+        if not (sandbox or google or scope['location']):
+            raise CRMError('Enter this client’s HighLevel location ID.')
+        info = crm_for(db, client).location_settings()
+        available = [c for c in info['calendars'] if c.get('id')]
+        result['available_calendars'] = available
+        if google and (scope['calendar_id'] == 'primary' or any(
+                c.get('provider_id', c['id']) != scope['calendar_id'] for c in available)):
+            raise CRMError('Use the calendar’s permanent ID shown below so this client stays tied to the same calendar.')
+        result['location'] = _check('ok', 'Read the selected Google Calendar.' if google else 'Read the selected location.')
+        missing = sorted(set(scope['calendars']) - {str(c['id']) for c in available})
+        result['calendars'] = (_check('error', 'Select at least one calendar for this client.') if not scope['calendars']
+                               else _check('error', 'Selected calendar could not be read: ' + ', '.join(missing)) if missing
+                               else _check('ok', 'Read every selected calendar.'))
+        timezone = info.get('timezone')
+        result['timezone'] = (_check('ok', 'Provider and client timezones match.') if timezone == scope['timezone']
+                              else _check('error', 'The provider did not provide a timezone.') if not timezone
+                              else _check('error', f"The provider uses {timezone}. This client uses {scope['timezone']}."))
+    except CRMError as e:
+        result['location'] = _check('error', str(e)[:200])
+    except Exception:
+        result['location'] = _check('error', 'The calendar connection did not return usable location data.')
+
+    return result
+
+
 def _probe(db, client, scope):
     from . import pipeline
-    from .integrations.highlevel import CRMError, crm_for
 
     sandbox = bool(client['is_sandbox'])
     result = {'scope': scope}
@@ -195,33 +232,7 @@ def _probe(db, client, scope):
     except Exception:
         result['agent'] = _check('error', 'Could not read this agent. Check the agent ID and voice platform credential.')
 
-    try:
-        google = scope['system'] == 'google_calendar' and not sandbox
-        if scope['system'] not in ('highlevel', 'google_calendar') and not sandbox:
-            raise CRMError('This connection check supports HighLevel and Google Calendar.')
-        if google and not scope['calendar_id']:
-            raise CRMError('Enter the Google Calendar ID for this client.')
-        if not (sandbox or google or scope['location']):
-            raise CRMError('Enter this client’s HighLevel location ID.')
-        info = crm_for(db, client).location_settings()
-        available = [c for c in info['calendars'] if c.get('id')]
-        result['available_calendars'] = available
-        if google and scope['calendar_id'] == 'primary':
-            raise CRMError('Use the calendar’s permanent ID shown below so this client stays tied to the same calendar.')
-        result['location'] = _check('ok', 'Read the selected Google Calendar.' if google else 'Read the selected location.')
-        missing = sorted(set(scope['calendars']) - {str(c['id']) for c in available})
-        result['calendars'] = (_check('error', 'Select at least one calendar for this client.') if not scope['calendars']
-                               else _check('error', 'Selected calendar could not be read: ' + ', '.join(missing)) if missing
-                               else _check('ok', 'Read every selected calendar.'))
-        timezone = info.get('timezone')
-        result['timezone'] = (_check('ok', 'Provider and client timezones match.') if timezone == scope['timezone']
-                              else _check('error', 'The provider did not provide a timezone.') if not timezone
-                              else _check('error', f"The provider uses {timezone}. This client uses {scope['timezone']}."))
-    except CRMError as e:
-        result['location'] = _check('error', str(e)[:200])
-    except Exception:
-        result['location'] = _check('error', 'The calendar connection did not return usable location data.')
-
+    result.update(record_checks(db, client))
     result['checked_at'] = iso(now())
     # Discard a probe if the selected configuration changed during external reads.
     with db.tx():

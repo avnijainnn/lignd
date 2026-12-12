@@ -15,8 +15,10 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +49,9 @@ def retell_call(call_id, start, turns, tools, phone, agent=AGENT):
 class ReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix='lignd_replay_test_'))
+        tmp = tempfile.TemporaryDirectory(prefix='lignd_replay_test_')
+        cls.addClassCleanup(tmp.cleanup)
+        cls.tmp = Path(tmp.name)
         now = datetime.now(timezone.utc)
         local = now.astimezone(ZoneInfo(TZ))
         day = (local + timedelta(days=3)).date()
@@ -116,10 +120,20 @@ class ReplayTests(unittest.TestCase):
         cls.mock.terminate()
         cls.mock.wait(timeout=10)
 
-    def replay(self, *extra, env=None):
+    def replay(self, *extra, env=None, config=None, script=None):
         out = self.tmp / f'report_{len(extra)}_{time.time_ns()}.json'
-        p = subprocess.run([sys.executable, '-m', 'eval.replay', '--config', str(self.tmp / 'partner.json'), '--pace', '0',
-                            '--out', str(out), *extra], cwd=ROOT, env=env or self.env, capture_output=True, text=True, timeout=120)
+        partner = self.tmp / 'partner.json'
+        if config is not None:
+            partner = self.tmp / 'custom.json'
+            partner.write_text(json.dumps(config))
+        work = Path(tempfile.mkdtemp(dir=self.tmp))
+        args = ['-c', script] if script else ['-m', 'eval.replay']
+        p = subprocess.run([sys.executable, *args, '--config', str(partner), '--pace', '0', '--out', str(out), *extra],
+                           cwd=ROOT, env={**(env or self.env), 'TMPDIR': str(work)}, capture_output=True, text=True, timeout=120)
+        if '--keep-db' in extra and p.returncode == 0 and '--check-only' not in extra:
+            self.assertEqual(len(list(work.glob('lignd_replay_*/replay.db'))), 1)
+        else:
+            self.assertEqual(list(work.glob('lignd_replay_*')), [], p.stderr)
         return p, (json.loads(out.read_text()) if out.exists() else None)
 
     def by_call(self, report):
@@ -140,7 +154,8 @@ class ReplayTests(unittest.TestCase):
         tz = next(c for c in calls['rp_tz']['commitments'] if c['type'] == 'booking')
         self.assertNotEqual(tz['state'], 'verified')
         self.assertEqual(tz['bucket'], 'timezone')
-        self.assertIn('6 h earlier', tz['hint'])
+        offset = datetime.fromisoformat(tz['promised_start']).astimezone(ZoneInfo(TZ)).utcoffset()
+        self.assertIn(f'{int(-offset.total_seconds() / 3600)} h earlier', tz['hint'])
 
         rs = next(c for c in calls['rp_resched']['commitments'] if c['type'] == 'booking')
         self.assertEqual((rs['action'], rs['state']), ('reschedule', 'contradicted'))
@@ -165,6 +180,107 @@ class ReplayTests(unittest.TestCase):
         p, rep = self.replay('--check-only')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('connection: OK', p.stdout)
+
+    def test_bad_calendar_and_timezone_fail_before_replay(self):
+        for calendars, tz, errors in (
+            ([CAL, 'wrong'], 'UTC', ['wrong', TZ, 'UTC']),
+            ([], TZ, ['at least one calendar']),
+            ([CAL, {}], TZ, ['needs an ID']),
+            ([CAL], 'Not/AZone', ['IANA timezone']),
+        ):
+            with self.subTest(calendars=calendars, tz=tz):
+                cfg = json.loads((self.tmp / 'partner.json').read_text())
+                cfg['records']['calendars'] = calendars
+                cfg['timezone'] = tz
+                p, rep = self.replay('--calls', str(self.tmp / 'calls.json'), config=cfg)
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                self.assertIn('connection: FAILED', p.stdout)
+                for error in errors:
+                    self.assertIn(error, p.stdout)
+                self.assertIsNone(rep)
+
+    def test_google_requires_matching_permanent_id_and_timezone(self):
+        cfg = json.loads((self.tmp / 'partner.json').read_text())
+        cfg['records'] = {'system': 'google_calendar', 'calendar_id': 'test@example.test', 'token_env': 'HL_TOKEN'}
+        script = """
+from eval import replay
+from app.integrations.records import GoogleCalendar
+GoogleCalendar._get = lambda self, path: {'id': 'test@example.test', 'timeZone': 'America/Chicago'}
+raise SystemExit(replay.main())
+"""
+        p, _ = self.replay('--check-only', config=cfg, script=script)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for calendar, tz in [('primary', TZ), ('other@example.test', TZ), ('test@example.test', 'UTC')]:
+            cfg['records']['calendar_id'], cfg['timezone'] = calendar, tz
+            p, _ = self.replay('--check-only', config=cfg, script=script)
+            self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+
+    def test_non_calendar_adapter_retains_ping_only(self):
+        from app.db import Row
+        from eval.replay import preflight
+        db = mock.Mock()
+        db.one.return_value = Row(record_config='{"system":"calcom"}')
+        with mock.patch('app.integrations.highlevel.crm_for') as factory:
+            ok, detail = preflight(db, 1)
+            self.assertTrue(ok)
+            self.assertIn('Connectivity only', detail)
+            factory.return_value.ping.assert_called_once()
+
+    def test_review_gate_does_not_promote_a_held_verdict(self):
+        # A second reader did not see the confirmation. Use the real vote, verification and report paths.
+        script = """
+from eval import replay
+from app import config, extract
+config.EXTRACTOR, config.EXTRACT_MODE = 'openai', 'vote'
+extract.llm_extract = lambda *args: extract.Commitment(status='none')
+raise SystemExit(replay.main())
+"""
+        p, rep = self.replay('--calls', str(self.tmp / 'calls.json'), script=script)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for key in ('rp_ok', 'rp_resched'):
+            item = self.by_call(rep)[key]['commitments'][0]
+            self.assertEqual((item['state'], item['bucket']), ('needs_review', 'needs_review'))
+            self.assertIn('Held for review', item['reason'])
+        self.assertNotIn('verified', rep['outcomes'])
+        # The separate missing text is still a genuine contradiction.
+        self.assertEqual(rep['outcomes'].get('contradicted'), 1)
+        self.assertEqual(rep['not_verified_by_cause']['text_not_sent'], 1)
+        self.assertEqual(rep['not_verified_by_cause']['needs_review'], rep['outcomes']['needs_review'])
+        self.assertIn('awaiting human review', p.stdout)
+
+    def test_limit_and_rejected_inputs_reconcile(self):
+        path = self.tmp / 'mixed.json'
+        items = json.loads((self.tmp / 'calls.json').read_text())['items']
+        path.write_text(json.dumps([items[0], items[0], {}, *items[1:]]))
+        for limit in (0, 3):
+            p, rep = self.replay('--calls', str(path), '--limit', str(limit))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(rep['calls_read'], 8)
+            self.assertEqual(rep['calls_replayed'], max(0, limit - 1))
+            self.assertEqual(rep['skipped']['over --limit'], 6 - limit)
+            self.assertEqual(rep['skipped']['unsupported input'], 1)
+            self.assertEqual(rep['calls_skipped'], sum(rep['skipped'].values()))
+            self.assertEqual(rep['calls_read'], rep['calls_replayed'] + rep['calls_skipped'])
+            self.assertIn(f"{rep['calls_skipped']} skipped", p.stdout)
+
+    def test_failed_retell_detail_is_counted(self):
+        from eval.replay import fetch_retell
+        skipped = Counter()
+        with mock.patch('app.http.post') as post, mock.patch('app.http.get') as get:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {'items': [{'call_id': 'unavailable'}]}
+            get.return_value.status_code = 404
+            self.assertEqual(fetch_retell([AGENT], 1, 'fixture', 0, skipped), [])
+        self.assertEqual(skipped, {'Retell call unavailable': 1})
+
+    def test_keep_db_requires_a_successful_replay(self):
+        p, _ = self.replay('--check-only', '--keep-db')
+        self.assertEqual(p.returncode, 0)
+        p, _ = self.replay('--calls', str(self.tmp / 'missing.json'), '--keep-db')
+        self.assertNotEqual(p.returncode, 0)
+        p, _ = self.replay('--calls', str(self.tmp / 'calls.json'), '--limit', '1', '--keep-db')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('Throwaway database kept', p.stdout)
 
     def test_missing_token_variable_is_named(self):
         env = {k: v for k, v in self.env.items() if k != 'HL_TOKEN'}
