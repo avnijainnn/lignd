@@ -108,6 +108,8 @@ def main():
                                  calendars=[{'id': cal, 'name': 'Appointments'}], hl_token=token, snapshot=snap)
     pol = {**manifest.DEFAULT_POLICY, 'allowed_actions': ['book'], 'deliverable_promises': ['callback', 'sms_confirmation'],
            'callback_sla_hours': 2, 'business_hours': {d: ['00:00', '23:59'] for d in manifest.DAYS}}
+    if not a.live:
+        pol['allowed_actions'] += ['reschedule', 'cancel']
     mv = manifest.approve(db, manifest.create_draft(db, cid, pol, by='accept'), approver='Owner', role='agency', method='accept',
                           approved_agent_version='3')
     time.sleep(1.1)                     # calls below start after the manifest took effect
@@ -226,6 +228,40 @@ def main():
                 db.val('SELECT status FROM cases WHERE id=?', case['id']) == 'closed_verified')
 
         if not a.live:
+            print('Simulated follow-up calls on the same appointment')
+            moved = at10.replace(hour=14)
+            for action, minute, request, reply in (
+                ('reschedule', 3, f'Please move my appointment to {md} at 2 PM.',
+                 f"I've rescheduled your appointment for {md} at 2 PM."),
+                ('cancel', 6, f'Please cancel my appointment on {md} at 2 PM.', 'Your appointment is cancelled.'),
+            ):
+                args = {'contactId': ct, 'calendarId': cal, 'appointmentId': wrong}
+                if action == 'reschedule':
+                    args['newStartTime'] = moved.isoformat()
+                    write_appt(ct, moved, appt_id=wrong)
+                else:
+                    world['appointments'][wrong]['appointmentStatus'] = 'cancelled'
+                    save()
+                start = t0 + timedelta(minutes=minute)
+                ref = f'accept_{action}'
+                response = send(retell_call(ref, start, start + timedelta(minutes=2),
+                                            [('agent', 'Hi!'), ('user', request), ('agent', reply)],
+                                            {1: [{'name': f'{action}_appointment', 'args': args, 'result': {'id': wrong}}]}, phone))
+                R.check(f'signed {action} webhook accepted', response.status_code == 200 and response.json().get('status') == 'ingested')
+                run_due(False)
+                run_due()
+                read = db.one("""SELECT f.state, f.promised, o.fields, o.source, o.verdict, o.reason
+                                 FROM findings f JOIN calls c ON c.id=f.call_id JOIN observations o ON o.finding_id=f.id
+                                 WHERE c.retell_call_id=? AND f.type='booking' ORDER BY o.id DESC LIMIT 1""", ref)
+                fields = read.j('fields') if read else {}
+                record = fields.get('selected_record') or {}
+                confirmed = (fields.get('original_slot') == 'moved_in_place' and record.get('start_at') == iso(moved)
+                             if action == 'reschedule' else record.get('status') == 'cancelled')
+                R.check(f'independent read verifies {action} on the original appointment',
+                        read and read.j('promised')['action'] == action and read['state'] == 'verified'
+                        and read['source'] == 'highlevel' and read['verdict'] == 'match' and record.get('id') == wrong
+                        and confirmed, read and read['reason'])
+
             print('Text confirmation across paged conversation reads')
             ct2, ph2 = contact(2)
             appt2 = write_appt(ct2, at10)
