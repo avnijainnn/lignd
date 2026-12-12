@@ -1,9 +1,11 @@
 """Release regressions for appointment evidence, client setup and the private skill API."""
+import csv
+import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest import mock
 
-from app import accounts, assurance, manifest, onboarding, pipeline, verify, worker
+from app import accounts, assurance, cases, manifest, onboarding, pipeline, verify, worker
 from app.db import advance, dumps, iso, now
 from app.integrations.highlevel import CRMError, HighLevelCRM
 from test_lignd import Base, TZ
@@ -223,6 +225,84 @@ class SetupAndSkillTests(ScreenBase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.headers['cache-control'], 'no-store')
         return {'Authorization': 'Bearer ' + re.search(r'<code class="mono wrap">(lga_[\w-]+)</code>', r.text).group(1)}
+
+    def exceptions(self, days=30):
+        res = self.client.get(f'/reports/{self.cid}/exceptions.csv?days={days}')
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertTrue(res.headers['content-type'].startswith('text/csv'))
+        self.assertIn('no-store', res.headers['cache-control'])
+        self.assertIn('attachment', res.headers['content-disposition'])
+        return list(csv.DictReader(io.StringIO(res.text)))
+
+    def test_exception_download_is_scoped_and_operator_only(self):
+        path = f'/reports/{self.cid}'
+        self.assertIn(f'{path}/exceptions.csv?days=7', self.client.get(path + '?days=7').text)
+        self.assertEqual(self.client.get(f'/reports/{self.other}/exceptions.csv').status_code, 404)
+        for value in ('0', '91', 'nan'):
+            self.assertEqual(self.client.get(f'{path}/exceptions.csv?days={value}').status_code, 400)
+        self.db.update('users', {'id': self.owner['id']}, role='viewer')
+        self.assertNotIn('exceptions.csv', self.client.get(path).text)
+        self.assertEqual(self.client.get(path + '/exceptions.csv').status_code, 403)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get(path + '/exceptions.csv', follow_redirects=False).status_code, 303)
+
+    def test_exception_export_tracks_correction_until_follow_up(self):
+        live_row(self.db, self.c, start='2026-10-29T16:00:00Z')
+        _, fid = self.checked_call(check=True)
+        row, = self.exceptions()
+        self.assertEqual((row['status'], row['finding_ref'], row['follow_up']), ('contradicted', f'F-{fid}', 'needed'))
+        self.assertNotEqual(row['promised_start_utc'], row['observed_start_utc'])
+        self.db.update('sandbox_appointments', {'appointment_id': 'apt_a'}, start_at='2026-10-29T15:00:00Z')
+        fixed = assurance.recheck(self.db, self.c, fid, 'operator')
+        row, = self.exceptions()
+        self.assertEqual((row['status'], row['reason']), ('verified', 'Correction verified'))
+        self.assertEqual(row['promised_start_utc'], row['observed_start_utc'])
+        cases.act(self.db, fixed['case']['id'], 'contacted', 'operator', note='Confirmed corrected time.')
+        self.assertEqual(self.exceptions(), [])
+
+    def test_export_withholds_free_text_and_invalid_or_unrelated_slots(self):
+        _, fid = self.checked_call()
+        private = '=HYPERLINK("mailto:caller@example.test","Maria Gomez +15125551234")'
+        self.db.update('findings', {'id': fid}, state='needs_review', held_state='verified', reason=private,
+                       promised=dumps({'action': private, 'start_at': private, 'contact_id': 'contact-1',
+                                       'evidence': [{'quote': private}], 'calendars': ['cal']}))
+        self.db.insert('observations', agency_id=self.aid, finding_id=fid, reason=private, verdict='match',
+                       source='sandbox', stage='final', read_at=iso(now()),
+                       fields=dumps({'selected_record': {'contact_id': 'wrong', 'calendar_id': 'cal', 'start_at': THU_10},
+                                     'original_slot': private, 'original_record': {'id': private, 'start_at': THU_10}}))
+        row, = self.exceptions()
+        self.assertEqual((row['status'], row['reason']), ('unknown', 'Human review required'))
+        for key in ('action', 'original_slot', 'original_start_utc', 'observed_start_utc', 'promised_start_utc'):
+            self.assertEqual(row[key], '')
+        for value in ('Maria', 'example.test', '15125551234', 'HYPERLINK', 'contact-1', 'Bright Smile'):
+            self.assertNotIn(value, str(row))
+
+    def test_export_matches_audit_scope_for_latest_evidence_and_period(self):
+        live_row(self.db, self.c)
+        call, fid = self.checked_call(check=True)
+        self.assertEqual(self.exceptions(), [])
+        self.db.update('call_state', {'call_id': call}, latest_revision=2, processed_revision=1)
+        row, = self.exceptions()
+        self.assertEqual((row['status'], row['checked_at_utc'], row['observed_start_utc']), ('pending', '', ''))
+        self.db.update('call_state', {'call_id': call}, coverage='reassessment_failed')
+        self.assertEqual(self.exceptions()[0]['status'], 'unknown')
+        advance(days=9)
+        self.assertEqual(self.exceptions(7), [])
+        self.assertEqual(len(self.exceptions(30)), 1)
+        self.db.update('findings', {'id': fid}, state='superseded')
+        self.assertEqual(self.exceptions(), [])
+        trial = pipeline.ingest(self.db, self.aid, payload('call_ended', 'test-only', booking()), source='trial')
+        self.db.insert('findings', agency_id=self.aid, client_id=self.cid, call_id=trial['call_id'], type='booking',
+                       state='unknown', severity='high', reason='trial', created_at=iso(now()), updated_at=iso(now()))
+        self.assertEqual(self.exceptions(), [])
+
+    def test_export_is_not_limited_to_one_audit_page(self):
+        call, _ = self.checked_call()
+        for i in range(51):
+            self.db.insert('findings', agency_id=self.aid, client_id=self.cid, call_id=call, type='booking',
+                           state='unknown', severity='high', reason='missing', created_at=iso(now()), updated_at=iso(now()))
+        rows = self.exceptions()
+        self.assertEqual(len({row['finding_ref'] for row in rows}), 52)
 
     def test_setup_milestones_are_distinct_and_scoped_to_the_selected_client(self):
         self.client.post(self.setup_url, data={'csrf': self.csrf(self.setup_url), 'action': 'probe'})

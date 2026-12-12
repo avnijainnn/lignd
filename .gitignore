@@ -5,3 +5,7 @@
 __pycache__/
 eval/.llm_cache.json
 eval/compare_*.json
+replay_report.json
+booking-exceptions.csv
+partner.json
+calls.json

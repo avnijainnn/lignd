@@ -281,10 +281,13 @@ def main():
     ap.add_argument('--pace', type=float, default=0.2, help='seconds between calls, to stay under API rate limits')
     ap.add_argument('--check-only', action='store_true', help='only test the record-system connection')
     ap.add_argument('--out', default='replay_report.json')
+    ap.add_argument('--exceptions-csv', type=Path, help='write a separate redacted booking action list (UTC)')
     ap.add_argument('--keep-db', action='store_true', help='keep the throwaway database to open the dashboard on it')
     a = ap.parse_args()
     if a.limit is not None and a.limit < 0:
         ap.error('--limit must be non-negative')
+    if a.exceptions_csv and a.exceptions_csv.resolve() in {Path(p).resolve() for p in (a.out, a.save_calls) if p}:
+        ap.error('Use a separate file for --exceptions-csv.')
 
     cfg = json.loads(Path(a.config).read_text())
     for k in ('name', 'timezone', 'agent_ids'):
@@ -312,7 +315,8 @@ def main():
 
 
 def _replay(db, a, cfg, work, key_given):
-    from app import accounts, pipeline, verify
+    from app import accounts, pipeline, reports, verify
+    from app.db import iso
 
     # 1. calls
     skipped = Counter()
@@ -389,14 +393,15 @@ def _replay(db, a, cfg, work, key_given):
             try:
                 f = verify.check(db, f['id'], 'final', actor='replay')
             except Exception as e:                                 # one bad record must not stop the replay
-                entry['commitments'].append({'type': f['type'], 'state': 'error', 'reason': f'{type(e).__name__}: {e}',
+                entry['commitments'].append({'type': f['type'], 'finding_ref': f"F-{f['id']}",
+                                             'state': 'error', 'reason': f'{type(e).__name__}: {e}',
                                              'bucket': 'read_error'})
                 continue
             obs = db.one('SELECT * FROM observations WHERE finding_id=? ORDER BY id DESC', f['id'])
             pr = json.loads(f['promised'] or '{}')
             # A held observation is only a proposed verdict. Count the actual review state.
             state = f['state']
-            item = {'type': f['type'], 'action': pr.get('action'), 'promised_start': pr.get('start_at'),
+            item = {'type': f['type'], 'finding_ref': f"F-{f['id']}", 'action': pr.get('action'), 'promised_start': pr.get('start_at'),
                     'contact_id': pr.get('contact_id'), 'state': state, 'reason': f['reason'] or (obs or {}).get('reason')}
             if state != 'verified':
                 item.update(diagnose(f, obs, client['timezone']))
@@ -446,7 +451,12 @@ def _replay(db, a, cfg, work, key_given):
               'calls_skipped': sum(skipped.values()), 'skipped': dict(skipped),
               'outcomes': dict(states), 'not_verified_by_cause': dict(buckets), 'calls': calls_out}
     Path(a.out).write_text(json.dumps(report, indent=1, default=str))
-    print(f'\nFull report: {a.out}')
+    print(f'\nFull report (private): {a.out}')
+    if a.exceptions_csv:
+        clients = db.all('SELECT * FROM clients WHERE agency_id=? ORDER BY id', aid)
+        data = reports.exception_csv(db, clients, iso(cutoff))
+        a.exceptions_csv.write_text(data, encoding='utf-8', newline='')
+        print(f'Redacted booking exceptions: {a.exceptions_csv}')
     if a.keep_db:
         print(f'Throwaway database kept: {work}/replay.db\n'
               f'  Browse it: DATABASE_URL=sqlite:///{work}/replay.db LIGND_INLINE_WORKER=false uvicorn app.web:app\n'

@@ -1116,6 +1116,22 @@ async def report_pdf(request: Request):
     return Response(pdf, media_type='application/pdf', headers={'Content-Disposition': f'attachment; filename="lignd-{name}-{days}d.pdf"'})
 
 
+async def report_exceptions(request: Request):
+    u = need(request, 'operator')
+    client = owned('clients', int(request.path_params['id']), u)
+    try:
+        days = int(request.query_params.get('days', 30))
+    except ValueError:
+        raise HTTPException(400, 'Choose a period of 1–90 days.')
+    if not 1 <= days <= 90:
+        raise HTTPException(400, 'Choose a period of 1–90 days.')
+    data = reports.exception_csv(get_db(), [client], iso(now() - timedelta(days=days)))
+    return Response(data, media_type='text/csv', headers={
+        'Content-Disposition': f'attachment; filename="lignd-booking-exceptions-{days}d.csv"',
+        'Cache-Control': 'private, no-store',
+    })
+
+
 # ---------------------------------------------------------- sandbox CRM UI
 async def sandbox_crm(request: Request):
     u = need(request)
@@ -1662,6 +1678,7 @@ def create_app() -> Starlette:
         Route('/trials/{id:int}', trial_detail), Route('/trials/{id:int}/share', trial_share, methods=['POST']),
         Route('/t/{token:str}', trial_public), Route('/t/{token:str}/certificate', trial_certificate), Route('/approve/{token:str}', approve_public, methods=['GET', 'POST']),
         Route('/reports/{id:int}', report_page), Route('/reports/{id:int}/pdf', report_pdf),
+        Route('/reports/{id:int}/exceptions.csv', report_exceptions),
         Route('/sandbox/{id:int}', sandbox_crm, methods=['GET', 'POST']), Route('/settings', settings_page, methods=['GET', 'POST']),
         Route('/webhooks/retell/{key:str}', webhook, methods=['POST']),
         Route('/webhooks/vapi/{key:str}', webhook_vapi, methods=['POST']),

@@ -1,10 +1,12 @@
 """Client report and agency metrics. Rule: always show the denominator."""
 from __future__ import annotations
 
+import csv
 import io
 import statistics
 from datetime import timedelta
 
+from . import assurance
 from .db import Database, iso, loads, now, parse_iso
 
 TRANSCRIPT_TYPES = ('forbidden_ask', 'unauthorized_promise', 'empty_promise', 'missed_handoff',
@@ -200,6 +202,84 @@ def client_scorecard(db: Database, client_id: int, days: int = 30) -> dict:
 
 def pct(m: dict) -> str:
     return f"{round(100 * m['num'] / m['den'])}%" if m['den'] else '—'
+
+
+def _utc(value):
+    """Only export parsed, timezone-aware instants. Never fall back to raw provider text."""
+    try:
+        instant = parse_iso(value)
+        return iso(instant) if instant and instant.tzinfo else ''
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        return ''
+
+
+def _guidance(row, action, original):
+    """Use fixed wording. Provider errors, quotes, names and free-text notes must stay private."""
+    status = row['status']
+    if row['reassessing']:
+        if status == 'unknown':
+            return 'New evidence could not be assessed', 'Retry assessment before deciding.'
+        return 'New call evidence received', 'Wait for reassessment before taking action.'
+    if row['state'] == 'needs_review':
+        return 'Human review required', 'Check the call and approve or reject the reading.'
+    if status == 'verified':
+        return 'Correction verified', 'Confirm customer follow-up and record it in the case.'
+    if status == 'pending':
+        return 'Verification in progress', 'Wait for the next calendar read.'
+    if status == 'unknown':
+        reason = row['reason'] or ''
+        if 'changed after the call' in reason or 'changed this appointment after the call' in reason:
+            return 'Record edited after the call', 'Check the edit history before assigning a cause.'
+        if 'historical read' in reason:
+            return 'Original outcome unavailable', 'Check calendar history with the team.'
+        if original == 'unknown':
+            return 'Original slot unconfirmed', 'Check the original appointment and the replacement.'
+        if row['verdict'] == 'error':
+            return 'Calendar read failed', 'Check read access and recheck the finding.'
+        if row['verdict'] == 'identity':
+            return 'Appointment identity unclear', 'Confirm the contact and appointment before rechecking.'
+        return 'Insufficient evidence', 'Check the call and calendar before deciding.'
+    if original == 'still_active':
+        return 'Both slots active', 'Confirm the intended slot before releasing either one. Then recheck.'
+    if row['verdict'] == 'duplicate':
+        return 'Multiple appointments found', 'Confirm which appointment to keep and recheck.'
+    if action == 'cancel':
+        return 'Cancellation does not match', 'Check the targeted appointment and recheck its status.'
+    return 'Booking does not match', 'Confirm the agreed time and calendar, correct the record and recheck.'
+
+
+def exception_csv(db: Database, clients, since: str) -> str:
+    """Redacted booking action list. Build cells from allowlisted values, never whole evidence objects."""
+    buf = io.StringIO(newline='')
+    writer = csv.writer(buf)
+    writer.writerow(['finding_ref', 'action', 'status', 'promised_start_utc', 'observed_start_utc',
+                     'original_start_utc', 'original_slot', 'checked_at_utc', 'follow_up', 'reason', 'next_step'])
+    for client in clients:
+        for row in assurance.appointment_exceptions(db, client, since):
+            # A newer call snapshot invalidates both sides of the old comparison.
+            stale = row['reassessing']
+            promise = {} if stale else row.j('promised', {})
+            fields = {} if stale else row.j('fields', {})
+            action = promise.get('action')
+            original = fields.get('original_slot')
+            follow_up = None if stale else row['customer_contact']
+            reason, step = _guidance(row, action, original)
+
+            def slot(key):
+                record = fields.get(key) or {}
+                if promise.get('contact_id') and record.get('contact_id') != promise['contact_id']:
+                    return ''
+                if promise.get('calendars') and record.get('calendar_id') not in promise['calendars']:
+                    return ''
+                return _utc(record.get('start_at'))
+
+            writer.writerow([f"F-{row['finding_id']}", action if action in ('book', 'reschedule', 'cancel') else '',
+                             row['status'], _utc(promise.get('start_at')), slot('selected_record'), slot('original_record'),
+                             original if original in ('moved_in_place', 'cancelled', 'still_active', 'unknown') else '',
+                             '' if stale else _utc(row['read_at']),
+                             follow_up if follow_up in ('needed', 'contacted', 'not_needed', 'unknown') else '',
+                             reason, step])
+    return buf.getvalue()
 
 
 def report_pdf(rep: dict, agency_name: str) -> bytes:

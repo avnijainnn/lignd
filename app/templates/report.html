@@ -4,7 +4,9 @@
 <div class="top"><div><div class="eyebrow">Client report · last {{ days }} days</div>
 <h1>What {{ c.name }}’s agent did, against what they approved.</h1></div>
 <div class="row"><form method="get" class="row"><select name="days" style="width:auto" onchange="this.form.submit()">{% for d in [7,30,90] %}<option value="{{ d }}" {{ 'selected' if d==days }}>{{ d }} days</option>{% endfor %}</select></form>
-<a class="btn" href="/reports/{{ c.id }}/pdf?days={{ days }}">Export PDF</a></div></div>
+<a class="btn" href="/reports/{{ c.id }}/pdf?days={{ days }}">Export PDF</a>
+{% if u.role != 'viewer' %}<a class="btn ghost" href="/reports/{{ c.id }}/exceptions.csv?days={{ days }}">Redacted exceptions CSV</a>{% endif %}</div></div>
+{% if u.role != 'viewer' %}<p class="muted">The CSV lists booking exceptions and corrections awaiting follow-up. It includes appointment times in UTC and omits names, contact details, provider IDs and transcripts.</p>{% endif %}
 <div class="grid g4">
   <div class="card stat"><div class="n">{{ r.calls_checked }}<small>/ {{ r.calls }}</small></div><div class="l">Calls checked</div><div class="d">{{ r.calls_no_transcript }} no usable transcript · {{ r.calls_unbound }} no approved manifest</div></div>
   <div class="card stat"><div class="n">{{ r.bookings_verified }}<small>/ {{ r.bookings_checkable }}</small></div><div class="l">Checkable bookings verified</div><div class="d">{{ r.bookings_contradicted }} wrong · {{ r.bookings_unknown }} unknown · {{ r.bookings_pending }} checking</div></div>

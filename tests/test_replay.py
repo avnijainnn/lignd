@@ -6,6 +6,7 @@ agent that isn't in the config, and a call older than the window. Plus a bad tok
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import socket
@@ -281,6 +282,23 @@ raise SystemExit(replay.main())
         p, _ = self.replay('--calls', str(self.tmp / 'calls.json'), '--limit', '1', '--keep-db')
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('Throwaway database kept', p.stdout)
+
+    def test_redacted_csv_links_to_private_report_and_preserves_both_slots(self):
+        path = self.tmp / 'booking-exceptions.csv'
+        p, rep = self.replay('--calls', str(self.tmp / 'calls.json'), '--exceptions-csv', str(path))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with path.open(newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 2)
+        refs = {c['call_id']: c['commitments'][0]['finding_ref'] for c in rep['calls']}
+        move = next(row for row in rows if row['finding_ref'] == refs['rp_resched'])
+        self.assertEqual((move['reason'], move['original_slot']), ('Both slots active', 'still_active'))
+        self.assertTrue(move['original_start_utc'] and move['observed_start_utc'] and move['next_step'])
+        self.assertNotEqual(move['original_start_utc'], move['observed_start_utc'])
+        historical = next(row for row in rows if row['finding_ref'] == refs['rp_tz'])
+        self.assertEqual((historical['status'], historical['reason']), ('unknown', 'Original outcome unavailable'))
+        for value in ('ct_3', 'appt_3', 'rp_resched', 'Replay Dental', '1512555', 'agent_replay', 'cleaning'):
+            self.assertNotIn(value, path.read_text())
 
     def test_missing_token_variable_is_named(self):
         env = {k: v for k, v in self.env.items() if k != 'HL_TOKEN'}

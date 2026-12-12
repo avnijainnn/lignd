@@ -142,7 +142,8 @@ _AUDIT_FROM = 'FROM findings f JOIN calls c ON c.id=f.call_id JOIN call_state s 
 _AUDIT_SCOPE = """ WHERE f.agency_id=? AND f.type='booking' AND c.source<>'trial'
                      AND COALESCE(c.started_at,c.received_at)>=?
                      AND f.state IN ('verified','pending','unknown','contradicted','needs_review') """
-_AUDIT_STATE = """CASE WHEN COALESCE(s.latest_revision,0)>COALESCE(s.processed_revision,0)
+_REASSESSING = 'COALESCE(s.latest_revision,0)>COALESCE(s.processed_revision,0)'
+_AUDIT_STATE = f"""CASE WHEN {_REASSESSING}
                        THEN CASE WHEN s.coverage='reassessment_failed' THEN 'unknown' ELSE 'pending' END
                        WHEN f.state='needs_review' THEN 'unknown' ELSE f.state END"""
 
@@ -169,3 +170,17 @@ def audit(db, client, *, days=30, limit=25, before_id=None):
     return {'client_id': client['id'], 'name': client['name'], 'days': days, 'since': since,
             'counts': outcome_counts(db, client['agency_id'], days=days, client_id=client['id']),
             'items': items, 'next_before_id': items[-1]['finding_id'] if len(rows) > limit else None}
+
+
+def appointment_exceptions(db, client, since):
+    """Internal evidence for all current exceptions, including corrected records still awaiting contact."""
+    return db.all(f"""SELECT f.id AS finding_id, f.promised, f.state, {_AUDIT_STATE} AS status,
+                            {_REASSESSING} AS reassessing, o.fields, o.verdict, o.reason, o.read_at,
+                            k.status AS case_status, k.customer_contact
+                       {_AUDIT_FROM}
+                       LEFT JOIN cases k ON k.finding_id=f.id AND k.agency_id=f.agency_id AND k.client_id=f.client_id
+                       LEFT JOIN observations o ON o.id=(SELECT MAX(x.id) FROM observations x
+                                                          WHERE x.finding_id=f.id AND x.agency_id=f.agency_id)
+                       {_AUDIT_SCOPE} AND f.client_id=? AND c.client_id=f.client_id AND c.agency_id=f.agency_id
+                       AND ({_AUDIT_STATE}<>'verified' OR k.status='fixed_awaiting_contact')
+                       ORDER BY f.id DESC""", client['agency_id'], since, client['id'])
