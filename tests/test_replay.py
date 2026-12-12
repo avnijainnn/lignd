@@ -172,7 +172,8 @@ class ReplayTests(unittest.TestCase):
         self.assertIn('off by whole hours (timezone?)', p.stdout)
 
     def test_bad_token_stops_before_any_call(self):
-        p, rep = self.replay('--calls', str(self.tmp / 'calls.json'), env={**self.env, 'HL_TOKEN': 'expired-token'})
+        # If the export is opened before preflight, this would fail with FileNotFoundError.
+        p, rep = self.replay('--calls', str(self.tmp / 'missing.json'), env={**self.env, 'HL_TOKEN': 'expired-token'})
         self.assertEqual(p.returncode, 2)
         self.assertIn('connection: FAILED', p.stdout)
         self.assertIsNone(rep)
@@ -279,6 +280,7 @@ raise SystemExit(replay.main())
         self.assertEqual(p.returncode, 0)
         p, _ = self.replay('--calls', str(self.tmp / 'missing.json'), '--keep-db')
         self.assertNotEqual(p.returncode, 0)
+        self.assertIn('FileNotFoundError', p.stderr)
         p, _ = self.replay('--calls', str(self.tmp / 'calls.json'), '--limit', '1', '--keep-db')
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('Throwaway database kept', p.stdout)

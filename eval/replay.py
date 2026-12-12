@@ -284,9 +284,11 @@ def main():
     ap.add_argument('--exceptions-csv', type=Path, help='write a separate redacted booking action list (UTC)')
     ap.add_argument('--keep-db', action='store_true', help='keep the throwaway database to open the dashboard on it')
     a = ap.parse_args()
+    if not (a.calls or a.retell_days or a.check_only):
+        ap.error('Give --calls FILE, --retell-days N or --check-only.')
     if a.limit is not None and a.limit < 0:
         ap.error('--limit must be non-negative')
-    if a.exceptions_csv and a.exceptions_csv.resolve() in {Path(p).resolve() for p in (a.out, a.save_calls) if p}:
+    if a.exceptions_csv and a.exceptions_csv.resolve() in {Path(p).resolve() for p in (a.out, a.save_calls, a.calls, a.config) if p}:
         ap.error('Use a separate file for --exceptions-csv.')
 
     cfg = json.loads(Path(a.config).read_text())
@@ -299,7 +301,9 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='lignd_replay_'))
     keep = False
     try:
-        os.environ.update({'DATABASE_URL': f'sqlite:///{work}/replay.db', 'LIGND_DEMO_MODE': 'false', 'LIGND_INLINE_WORKER': 'false'})
+        # Ingest normally emails a new agency on the first call. Keep replay isolated even with a production .env.
+        os.environ.update({'DATABASE_URL': f'sqlite:///{work}/replay.db', 'LIGND_DEMO_MODE': 'false',
+                           'LIGND_INLINE_WORKER': 'false', 'LIGND_SMTP_URL': ''})
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from app.db import Database
 
@@ -318,26 +322,37 @@ def _replay(db, a, cfg, work, key_given):
     from app import accounts, pipeline, reports, verify
     from app.db import iso
 
-    # 1. calls
+    # 1. The simulated policy must predate the whole eligible call window. All agents share one record scope.
+    cutoff = datetime.now(timezone.utc) - timedelta(days=a.since_days)
+    password = secrets.token_urlsafe(12)
+    try:
+        aid, client_ids = setup(db, cfg, cutoff, password)
+        ok, detail = preflight(db, client_ids[0])
+    except accounts.AccountError as exc:
+        ok, detail = False, str(exc)
+    system = (cfg.get('records') or {}).get('system', 'highlevel')
+    print(f"Record system: {system} · connection: {'OK' if ok else 'FAILED'} ({detail})")
+    if not ok:
+        print('Check the token, scopes, location, calendar IDs and timezone in the config.')
+        return 2
+    if a.check_only:
+        return 0
+
+    # 2. Only read or save call data after the record connection passed.
     skipped = Counter()
-    payloads = []
-    if not a.check_only:
-        if a.retell_days:
-            key = os.environ.get('RETELL_API_KEY')
-            if not key:
-                raise SystemExit('Set RETELL_API_KEY to pull calls from Retell.')
-            raw = fetch_retell(cfg['agent_ids'], a.retell_days, key, a.pace, skipped)
-            if a.save_calls:
-                Path(a.save_calls).write_text(json.dumps(raw))
-                print(f'Saved {len(raw)} calls to {a.save_calls}; replay them with --calls {a.save_calls}', file=sys.stderr)
-            payloads = _payloads(raw, skipped)
-        elif a.calls:
-            payloads = load_calls(Path(a.calls), skipped)
-        else:
-            raise SystemExit('Give --calls FILE, --retell-days N or --check-only.')
+    if a.retell_days:
+        key = os.environ.get('RETELL_API_KEY')
+        if not key:
+            raise SystemExit('Set RETELL_API_KEY to pull calls from Retell.')
+        raw = fetch_retell(cfg['agent_ids'], a.retell_days, key, a.pace, skipped)
+        if a.save_calls:
+            Path(a.save_calls).write_text(json.dumps(raw))
+            print(f'Saved {len(raw)} calls to {a.save_calls}; replay them with --calls {a.save_calls}', file=sys.stderr)
+        payloads = _payloads(raw, skipped)
+    else:
+        payloads = load_calls(Path(a.calls), skipped)
     # Each export entry or listed Retell call contributes exactly once, even if its detail was unavailable.
     calls_read = len(payloads) + sum(skipped.values())
-    cutoff = datetime.now(timezone.utc) - timedelta(days=a.since_days)
 
     def started(p):
         ts = p['call'].get('start_timestamp')
@@ -356,22 +371,6 @@ def _replay(db, a, cfg, work, key_given):
     if a.limit is not None and len(kept) > a.limit:
         skipped['over --limit'] += len(kept) - a.limit
         kept = kept[:a.limit]
-    first = min((s for s in map(started, kept) if s), default=None)
-
-    # 2. throwaway account + connection check
-    password = secrets.token_urlsafe(12)
-    try:
-        aid, client_ids = setup(db, cfg, first, password)
-        ok, detail = preflight(db, client_ids[0])
-    except accounts.AccountError as exc:
-        ok, detail = False, str(exc)
-    system = (cfg.get('records') or {}).get('system', 'highlevel')
-    print(f"Record system: {system} · connection: {'OK' if ok else 'FAILED'} ({detail})")
-    if not ok:
-        print('Check the token, scopes, location, calendar IDs and timezone in the config.')
-        return 2
-    if a.check_only:
-        return 0
 
     # 3. replay
     calls_out = []
