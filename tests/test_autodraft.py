@@ -2,6 +2,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -87,13 +88,17 @@ class CalendarRulesTests(Base):
 
     def test_a_platform_that_cannot_be_reached_still_leaves_a_draft(self):
         self.db.update('clients', {'id': self.cid}, is_sandbox=0)
-        out = autodraft.draft_from_connections(self.db, self.db.one('SELECT * FROM clients WHERE id=?', self.cid), by='Ann')
-        self.assertTrue(any('Could not read' in n for n in out['notes']), out['notes'])
+        client = self.db.one('SELECT * FROM clients WHERE id=?', self.cid)
+        with mock.patch.object(retellmod.RetellAPI, 'agent_snapshot', side_effect=ConnectionError('offline')) as read:
+            out = autodraft.draft_from_connections(self.db, client, by='Ann')
+        read.assert_called_once_with(client['retell_agent_id'])
+        self.assertTrue(any('Could not read the agent' in n for n in out['notes']), out['notes'])
         self.assertTrue(self.db.one('SELECT * FROM manifest_drafts WHERE id=?', out['draft_id']))
 
     def test_with_no_agent_and_no_stored_snapshot_it_says_so_instead_of_guessing(self):
         self.db.update('clients', {'id': self.cid}, is_sandbox=0, agent_snapshot=None)
-        with self.assertRaises(autodraft.DraftError):
+        with mock.patch.object(retellmod.RetellAPI, 'agent_snapshot', side_effect=ConnectionError('offline')), \
+                self.assertRaisesRegex(autodraft.DraftError, 'nothing is stored.*offline'):
             autodraft.draft_from_connections(self.db, self.db.one('SELECT * FROM clients WHERE id=?', self.cid), by='Ann')
 
 

@@ -112,11 +112,16 @@ def fetch_retell(agent_ids: list[str], days: int, key: str, pace: float, skipped
         if r.status_code != 200:
             raise SystemExit(f'Retell list-calls answered HTTP {r.status_code}: {r.text[:300]}')
         j = r.json()
-        ids += [c['call_id'] for c in j.get('items') or [] if c.get('call_id')]
+        for item in j.get('items') or []:
+            cid = item.get('call_id') if isinstance(item, dict) else None
+            if not isinstance(cid, str) or not cid.strip():
+                skipped['Retell call missing ID'] += 1
+                continue
+            ids.append(cid)
         if not j.get('has_more') or not j.get('pagination_key'):
             break
         body['pagination_key'] = j['pagination_key']
-    print(f'Retell lists {len(ids)} calls in the last {days} days; fetching each one.', file=sys.stderr)
+    print(f'Fetching {len(ids)} Retell calls with IDs from the last {days} days.', file=sys.stderr)
     calls = []
     for i, cid in enumerate(ids, 1):
         r = get(f'{RETELL_BASE}/v2/get-call/{cid}', headers=hdr, timeout=30)

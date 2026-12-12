@@ -265,15 +265,23 @@ raise SystemExit(replay.main())
             self.assertEqual(rep['calls_read'], rep['calls_replayed'] + rep['calls_skipped'])
             self.assertIn(f"{rep['calls_skipped']} skipped", p.stdout)
 
-    def test_failed_retell_detail_is_counted(self):
+    def test_missing_retell_ids_and_failed_detail_are_counted(self):
         from eval.replay import fetch_retell
         skipped = Counter()
         with mock.patch('app.http.post') as post, mock.patch('app.http.get') as get:
             post.return_value.status_code = 200
-            post.return_value.json.return_value = {'items': [{'call_id': 'unavailable'}]}
-            get.return_value.status_code = 404
-            self.assertEqual(fetch_retell([AGENT], 1, 'fixture', 0, skipped), [])
-        self.assertEqual(skipped, {'Retell call unavailable': 1})
+            post.return_value.json.side_effect = [
+                {'items': [None, {}, {'call_id': ' '}], 'has_more': True, 'pagination_key': 'page2'},
+                {'items': [{'call_id': 'unavailable'}, {'call_id': 'available'}]},
+            ]
+            ok = mock.Mock(status_code=200)
+            ok.json.return_value = {'call_id': 'available'}
+            get.side_effect = [mock.Mock(status_code=404), ok]
+            calls = fetch_retell([AGENT], 1, 'fixture', 0, skipped)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(calls, [{'call_id': 'available'}])
+        self.assertEqual(skipped, {'Retell call missing ID': 3, 'Retell call unavailable': 1})
+        self.assertEqual(len(calls) + sum(skipped.values()), 5)
 
     def test_keep_db_requires_a_successful_replay(self):
         p, _ = self.replay('--check-only', '--keep-db')
