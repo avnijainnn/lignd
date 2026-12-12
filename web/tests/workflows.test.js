@@ -37,7 +37,8 @@ let pass = 0, fail = 0; const fails = [];
     await openRec('Maria Gomez', 'message_promised'); ok(await page.locator(`.recrow.open [data-act="rec-run"][data-r="${r.id}"]`).count() === 0, 'no send button while blocked');
     ok(await page.locator(`.recrow.open [data-open]`).filter({ hasText: 'View booking' }).count() > 0, 'offers View booking');
     const m = await openRec('Maria Gomez', 'booking'); await click(`[data-act="rec-run"][data-r="${m}"]`); ok((await st('Maria Gomez', 'booking')).label === 'Notification pending', 'after correction: notification pending');
-    ok(await ev(() => document.querySelector('.meta').textContent.includes('waiting on another fix') === false), 'blocked count cleared'); await inv();
+    const ready = page.locator('.recsec').filter({ has: page.getByRole('heading', { name: /^Awaiting approval/ }) });
+    ok(await ready.locator(`[data-recopen="${r.id}"]`).count() === 1, 'Maria’s confirmation is ready for approval'); await inv();
     await click(`[data-recopen="${r.id}"]`).catch(() => {}); await ev(id => { S.recOpen[id] = true; render(); }, r.id); await click(`[data-act="rec-run"][data-r="${r.id}"]`);
     ok((await st('Maria Gomez', 'booking')).cs === 'closed' && !(await st('Maria Gomez', 'booking')).open, 'text sent: booking notified, incident resolved'); await inv(); });
 
@@ -195,4 +196,4 @@ let pass = 0, fail = 0; const fails = [];
     ok(await ev(() => incidents().filter(i => i.done).length >= 1), 'resolved incident counted'); await inv(); });
 
   console.log(`\n${pass} checks passed, ${fail} failed`); if (fails.length) console.log(fails.map(f => ' - ' + f).join('\n'));
-  await b.close(); })();
+  await b.close(); if (fail) process.exitCode = 1; })();
