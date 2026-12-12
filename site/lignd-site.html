@@ -1,4 +1,9 @@
-<title>Lignd Promise Desk</title>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LignD | Booking audits for Retell and HighLevel</title>
+<meta name="description" content="Check up to 25 Retell calls against one HighLevel calendar. Get a redacted list of booking issues and one correction check for $500 USD.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&family=Abril+Fatface&family=Rubik+Mono+One&family=Special+Elite&display=swap">
@@ -13,7 +18,7 @@
 }
 *{box-sizing:border-box}
 html{background:var(--paper)}
-body{background:var(--paper);color:var(--ink);font:16px/1.55 var(--body);overflow-x:hidden}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body);overflow-x:hidden}
 body::after{content:"";position:fixed;inset:0;background:var(--grain);opacity:.16;mix-blend-mode:multiply;pointer-events:none;z-index:50}
 .gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .in{max-width:1180px;margin:0 auto}
@@ -37,21 +42,21 @@ nav.top .links a{text-decoration:none;color:var(--ink-2)} nav.top .links a:hover
 /* hero: ransom-note headline you can push around */
 .hero{padding-block:40px 70px;position:relative}
 .kicker{font:500 13px var(--mono);letter-spacing:.06em;color:var(--ink-2);margin-bottom:18px}
-.ransom{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:flex-end;max-width:1060px;user-select:none;-webkit-user-select:none;touch-action:none}
+.ransom{margin:0;font-weight:400;display:flex;flex-wrap:wrap;gap:14px 26px;align-items:flex-end;max-width:1140px;user-select:none;-webkit-user-select:none;touch-action:none}
 .word{display:flex;gap:3px;align-items:flex-end}
-.lt{display:inline-grid;place-items:center;min-width:.62em;padding:.04em .1em;line-height:1;cursor:grab;position:relative;font-size:clamp(40px,8vw,104px);box-shadow:2px 3px 0 rgba(26,26,23,.18);transition:box-shadow .15s}
+.lt{display:inline-grid;place-items:center;min-width:.62em;padding:.04em .1em;line-height:1;cursor:grab;position:relative;font-size:clamp(36px,6.4vw,80px);box-shadow:2px 3px 0 rgba(26,26,23,.18);transition:box-shadow .15s}
 .lt.drag{cursor:grabbing;box-shadow:8px 12px 18px rgba(26,26,23,.25);z-index:5}
 .f1{font-family:"Abril Fatface",serif;background:var(--paper-2)}
-.f2{font-family:"Rubik Mono One",sans-serif;background:var(--ink);color:var(--paper-2);font-size:clamp(30px,6vw,78px)}
+.f2{font-family:"Rubik Mono One",sans-serif;background:var(--ink);color:var(--paper-2);font-size:clamp(27px,4.8vw,60px)}
 .f3{font-family:"Special Elite",monospace;background:#E9E1CF}
 .f4{font-family:var(--display);font-weight:800;background:var(--sun)}
 .f5{font-family:"Abril Fatface",serif;background:var(--denim);color:#fff}
 .f6{font-family:var(--display);font-weight:400;background:#fff;border:1.5px solid var(--ink)}
-.f7{font-family:"Rubik Mono One",sans-serif;background:var(--grass);color:var(--ink);font-size:clamp(30px,6vw,78px)}
+.f7{font-family:"Rubik Mono One",sans-serif;background:var(--grass);color:var(--ink);font-size:clamp(27px,4.8vw,60px)}
 .lt.red{background:var(--red);color:#fff}
 .hint{font:400 13px var(--mono);color:var(--ink-2);margin-top:18px;display:flex;align-items:center;gap:8px}
 .hint b{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--sun);box-shadow:0 0 0 2px var(--ink)}
-.hero-low{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;margin-top:46px;align-items:start}
+.hero-low{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;margin-top:32px;align-items:start}
 @media (max-width:860px){.hero-low{grid-template-columns:minmax(0,1fr)}}
 .hero-low .lead{font-size:clamp(18px,2vw,22px);color:var(--ink)}
 .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
@@ -59,6 +64,11 @@ nav.top .links a{text-decoration:none;color:var(--ink-2)} nav.top .links a:hover
 .btn.dk{background:var(--ink);color:var(--paper-2);box-shadow:4px 4px 0 var(--sun)}
 .btn.lt2{background:var(--paper-2);color:var(--ink);box-shadow:4px 4px 0 var(--ink)}
 .btn:hover{transform:translate(-2px,-2px)} .btn.dk:hover{box-shadow:6px 6px 0 var(--sun)} .btn.lt2:hover{box-shadow:6px 6px 0 var(--ink)}
+.offer{margin:16px 0 0;font-size:16px;line-height:1.65;color:var(--ink)}
+.offer strong{padding:2px 5px;background:var(--sun);color:var(--ink)}
+.contact{margin:16px 0 0;font-size:14px;line-height:1.5;max-width:54ch;color:var(--ink-2)}
+.ctas a{text-decoration:none;text-align:center;white-space:normal}
+@media(max-width:480px){.hero{padding-block:22px 38px}.ransom{gap:12px 16px}.hero-low{margin-top:26px}.ctas .btn{font-size:15px;padding:12px 16px}}
 /* the receipt: torn paper with the call */
 .receipt{position:relative;background:var(--paper-2);padding:26px 24px 76px;transform:rotate(1.6deg);box-shadow:0 18px 30px -12px rgba(26,26,23,.3);font:400 14px/1.6 var(--mono);
   -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 12px) no-repeat,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/16px 12px repeat-x;
@@ -75,15 +85,16 @@ nav.top .links a{text-decoration:none;color:var(--ink-2)} nav.top .links a:hover
 
 /* the typing table */
 .desk{padding-block:80px}
+@media(max-width:480px){.screen{flex-wrap:wrap}.screen input{flex-basis:60%}.screen button{width:100%}.panel h3{flex-wrap:wrap}.chip{max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere}}
 .desk .head{display:grid;gap:14px;margin-bottom:34px}
-.board{background:#DCD6C9;border-radius:28px;padding:clamp(16px,3vw,34px);display:grid;gap:22px;position:relative;box-shadow:inset 0 2px 0 rgba(255,255,255,.5)}
+.board{grid-template-columns:minmax(0,1fr);background:#DCD6C9;border-radius:28px;padding:clamp(16px,3vw,34px);display:grid;gap:22px;position:relative;box-shadow:inset 0 2px 0 rgba(255,255,255,.5)}
 .screen{background:var(--paper-2);border-radius:14px;padding:16px 18px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 16px rgba(26,26,23,.12)}
 .screen label{font:500 12px var(--mono);color:var(--ink-2);flex:none}
 .screen input{flex:1;min-width:0;border:0;background:transparent;font:500 clamp(16px,2vw,21px) var(--body);color:var(--ink);outline:none}
 .screen input::selection{background:#BFDCF7}
 .screen button{flex:none}
 .samples{display:flex;flex-wrap:wrap;gap:8px}
-.samples button{font:500 13px var(--body);color:var(--ink);background:var(--paper-2);border:1.5px solid var(--ink);border-radius:8px;padding:7px 11px;cursor:pointer;transform:rotate(var(--r,0deg));transition:transform .15s}
+.samples button{max-width:100%;white-space:normal;font:500 13px var(--body);color:var(--ink);background:var(--paper-2);border:1.5px solid var(--ink);border-radius:8px;padding:7px 11px;cursor:pointer;transform:rotate(var(--r,0deg));transition:transform .15s}
 .samples button:hover{transform:rotate(0) translateY(-2px)}
 .keys{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;padding:14px;background:#F4F2EC;border-radius:16px;box-shadow:0 10px 24px rgba(26,26,23,.12)}
 .key{aspect-ratio:1.15;border-radius:8px;background:#fff;box-shadow:0 2px 0 #CFCAC0;display:grid;place-items:center;font:500 clamp(10px,1.4vw,15px) var(--body);color:var(--ink-2);position:relative;transition:transform .08s}
@@ -241,25 +252,24 @@ body.intro-reveal nav.top,body.intro-reveal header.hero{animation:page-in .6s cu
 <nav class="top gut"><div class="in">
   <a class="mark" href="#top"><svg viewBox="182 395 222 222" aria-hidden="true"><path fill="#1A1A17" d="M192 520.5a21.5 21.5 0 0 1 43 0V553.5a21.5 21.5 0 0 1-43 0zM244 479.5a21.5 21.5 0 0 1 43 0V553.5a21.5 21.5 0 0 1-43 0zM297 428.5a21 21 0 0 1 42 0V554a21 21 0 0 1-42 0z"/><circle fill="#1A1A17" cx="370.5" cy="552.5" r="22.5"/></svg>lignd</a>
   <div class="links"><a href="#desk">Try a promise</a><a href="#lawn">A day of calls</a><a href="#how">How it works</a><a href="#scope">What it covers</a></div>
-  <a class="pill" href="https://claude.ai/artifact/LxLxcF54xWUVPkwphdAhvU" target="_blank" rel="noopener"><i></i>Open the demo</a>
+  <a class="pill" href="https://www.linkedin.com/in/avni-jain-693971283/" target="_blank" rel="noopener noreferrer"><i></i>Request a fit check</a>
 </div></nav>
 
 <header class="hero gut" id="top"><div class="in">
-  <div class="kicker">FOR AGENCIES RUNNING AI RECEPTIONISTS</div>
-  <div class="ransom" id="ransom" aria-label="The agent said 10. The calendar said 9."></div>
+  <div class="kicker">BOOKING AUDITS FOR VOICE AI AGENCIES</div>
+  <h1 class="ransom" id="ransom" aria-label="Did your AI book the right time?"></h1>
   <div class="hint"><b></b>The letters are loose. Drag them around.</div>
 
   <div class="hero-low">
     <div>
-      <p class="lead">Your AI phone agent makes dozens of promises a day. Lignd checks each one against the calendar and CRM, helps your team fix what went wrong, and only counts a promise as kept when the record proves it.</p>
-      <div class="ctas">
-        <a class="btn dk" href="#desk">Type a promise</a>
-        <a class="btn lt2" href="https://claude.ai/artifact/LxLxcF54xWUVPkwphdAhvU#walkthrough" target="_blank" rel="noopener">Watch one get fixed</a>
-      </div>
+      <p class="lead">LignD compares what your Retell agent promised with what HighLevel shows. Get a redacted list of bookings, reschedules and cancellations to check before your next client handover.</p>
+      <p class="offer"><strong>$500 USD</strong> for up to 25 calls · One agent · One calendar<br>Get your report within 7 days of confirming read-only access.</p>
+      <div class="ctas"><a class="btn dk" href="https://www.linkedin.com/in/avni-jain-693971283/" target="_blank" rel="noopener noreferrer">Request a 15-minute fit check</a><a class="btn lt2" href="#desk">Try a sample call</a></div>
+      <p class="contact">Message Avni on LinkedIn with your handover date. Keep credentials and call data private.</p>
     </div>
     <div class="receipt" aria-label="Call receipt">
       <div class="tape"></div>
-      <h4><span>CALL · BRIGHT SMILE DENTAL</span><span>06:49</span></h4>
+      <h4><span>SAMPLE CALL · BRIGHT SMILE</span><span>06:49</span></h4>
       <p><span class="who">Maria:</span> A cleaning on Nov 4 at 9. Actually, not 9, make it 10.</p>
       <p><span class="who">Agent:</span> Perfect, you're booked for Nov 4 at 10 AM.</p>
       <hr>
@@ -335,9 +345,11 @@ body.intro-reveal nav.top,body.intro-reveal header.hero{animation:page-in .6s cu
 </div></section>
 
 <section class="end gut"><div class="in">
-  <h2 style="margin-bottom:28px">No proof, no checkmark.</h2>
+  <h2 style="margin-bottom:28px">Bring one test booking to a 15-minute call.</h2>
+  <p class="lead">We’ll check that your Retell export and HighLevel calendar work together. The $500 audit includes a summary, an action list, one recheck and a 20-minute review. Pay $250 to start and $250 at the review.</p>
   <div class="ctas">
-    <a class="btn dk" href="https://claude.ai/artifact/LxLxcF54xWUVPkwphdAhvU" target="_blank" rel="noopener">Open the live demo</a>
+    <a class="btn dk" href="https://www.linkedin.com/in/avni-jain-693971283/" target="_blank" rel="noopener noreferrer">Request a 15-minute fit check</a>
+    <a class="btn lt2" href="https://claude.ai/artifact/LxLxcF54xWUVPkwphdAhvU#walkthrough" target="_blank" rel="noopener">Watch a fix</a>
     <a class="btn lt2" href="https://claude.ai/artifact/Gssf2RjCNWw4ie2chY86cm" target="_blank" rel="noopener">Watch the narrated story</a>
   </div>
 </div></section>
@@ -373,7 +385,7 @@ function ransom(el,text,reds){
     t.addEventListener('pointermove',mv); t.addEventListener('pointerup',up); t.addEventListener('pointercancel',up);
   });
 }
-ransom($('#ransom'),'The agent said 10. The calendar said 9.',/^9\.?$/);
+ransom($('#ransom'),$('#ransom').getAttribute('aria-label'),/^time\?$/);
 
 
 /* ---- the typing table */

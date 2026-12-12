@@ -13,17 +13,19 @@ function viewHome(){
   return `<div class="h-home">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="h-leaf"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="46"/></filter></svg>
   <section class="h-hero">
-    <div class="h-kicker">FOR AGENCIES RUNNING AI RECEPTIONISTS</div>
-    <h1 class="h-ransom" id="h-ransom" aria-label="The agent said 10. The calendar said 9."></h1>
+    <div class="h-kicker">BOOKING AUDITS FOR VOICE AI AGENCIES</div>
+    <h1 class="h-ransom" id="h-ransom" aria-label="Did your AI book the right time?"></h1>
     <div class="h-hint"><b></b>The letters are loose. Drag them around.</div>
     <div class="h-hero-low">
       <div>
-        <p class="h-lead">Your AI phone agent makes dozens of promises a day. Lignd checks each one against the calendar and CRM, helps your team fix what went wrong, and only counts a promise as kept when the record proves it.</p>
-        <div class="h-ctas"><button class="btn big" data-act="walk">See how it works</button><button class="btn ghost big" data-act="explore">Explore dashboard</button></div>
+        <p class="h-lead">LignD compares what your Retell agent promised with what HighLevel shows. Get a redacted list of bookings, reschedules and cancellations to check before your next client handover.</p>
+        <p class="h-offer"><strong>$500 USD</strong> for up to 25 calls · One agent · One calendar<br>Get your report within 7 days of confirming read-only access.</p>
+        <div class="h-ctas"><a class="btn big" href="https://www.linkedin.com/in/avni-jain-693971283/" target="_blank" rel="noopener noreferrer">Request a 15-minute fit check</a><button class="btn ghost big" data-act="walk">Watch a fix</button></div>
+        <p class="h-contact">Message Avni on LinkedIn with your handover date. Keep credentials and call data private.</p>
       </div>
       <div class="h-receipt" aria-label="Call receipt">
         <div class="h-tape"></div>
-        <h4><span>CALL · BRIGHT SMILE DENTAL</span><span>06:49</span></h4>
+        <h4><span>SAMPLE CALL · BRIGHT SMILE</span><span>06:49</span></h4>
         <p><span class="h-who">Maria:</span> A cleaning on Nov 4 at 9. Actually, not 9, make it 10.</p>
         <p><span class="h-who">Agent:</span> Perfect, you're booked for Nov 4 at 10 AM.</p>
         <hr>
@@ -93,8 +95,9 @@ function viewHome(){
       <div class="h-peek" id="h-peek" aria-live="polite">Peel a sticker to read what Lignd checks.</div>
     </div></section>
 
-  <section class="h-end"><h2>No proof, no checkmark.</h2>
-    <div class="h-ctas"><button class="btn big" data-act="walk">Watch one get fixed</button><button class="btn ghost big" data-tab="manifest">See the business rules</button></div></section>
+  <section class="h-end"><h2>Bring one test booking to a 15-minute call.</h2>
+    <p class="h-lead">We’ll check that your Retell export and HighLevel calendar work together. The $500 audit includes a summary, an action list, one recheck and a 20-minute review. Pay $250 to start and $250 at the review.</p>
+    <div class="h-ctas"><a class="btn big" href="https://www.linkedin.com/in/avni-jain-693971283/" target="_blank" rel="noopener noreferrer">Request a 15-minute fit check</a><button class="btn ghost big" data-act="explore">Explore dashboard</button><button class="btn ghost big" data-tab="manifest">See the business rules</button></div></section>
   </div>`;
 }
 
@@ -168,7 +171,7 @@ function viewHome(){
   function lawnLayout(){ const m=matchMedia('(max-width:700px)').matches; document.querySelectorAll('.h-slip').forEach((b,i)=>{ if(m){ b.style.left=(18+(i%3)*32)+'%'; b.style.top=(14+Math.floor(i/3)*16.5)+'%'; } else if(b.dataset.l){ b.style.left=b.dataset.l; b.style.top=b.dataset.t; } }); }
   window.homeInit=function(){
     const r=q('#h-ransom'); if(!r) return;
-    ransom(r,'The agent said 10. The calendar said 9.',/^9\.?$/);
+    ransom(r,r.getAttribute('aria-label'),/^time\?$/);
     const ks=q('#h-keys'); for(const k in keyMap) delete keyMap[k];
     [...ROWS].forEach(c=>{ const k=document.createElement('div'); k.className='h-key'; k.textContent=c; ks.appendChild(k); keyMap[c]=k; });
     const sm=q('#h-samples'); SAMPLES.forEach((s,i)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=s.length>44?s.slice(0,42)+'…':s; b.title=s; b.dataset.sample=s; b.style.setProperty('--r',(i%2?1.5:-1.5)+'deg'); sm.appendChild(b); });

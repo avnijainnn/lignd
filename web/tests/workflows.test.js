@@ -19,6 +19,18 @@ let pass = 0, fail = 0; const fails = [];
   const openRec = async (label, type) => { const r = await rec(label, type); await ev(id => { (S.recOpen ??= {})[id] = true; (S.moreOpen ??= {})[id] = true; go('recovery'); }, r.id); return r.id; };
   const flow = async (name, fn) => { if (ONLY && !name.includes(ONLY)) return; wf = name; errs.length = 0; const f0 = fail; try { await fn(); } catch (e) { ok(false, 'threw: ' + String(e.message).split('\n')[0].slice(0, 200)); } ok(!errs.length, 'page errors: ' + errs.join(' | ')); console.log(`${fail === f0 ? '✓' : '✗'} ${name}`); };
 
+  await flow('Booking audit offer on the website and demo home', async () => {
+    for (const file of ['../../site/lignd-site.html', '../index.html']) {
+      await page.goto('file://' + require('path').resolve(__dirname, file) + '#home');
+      const hero = page.locator('.hero-low, .h-hero-low').first();
+      const cta = hero.getByRole('link', { name: 'Request a 15-minute fit check' });
+      ok(await page.getByRole('heading', { level: 1, name: 'Did your AI book the right time?' }).isVisible(), 'accessible headline');
+      ok(await cta.isVisible() && (await cta.getAttribute('href')).startsWith('https://www.linkedin.com/in/'), 'working fit check destination');
+      ok(/\$500 USD.*25 calls/.test(await hero.innerText()), 'pilot price and scope');
+      ok(await ev(() => document.documentElement.scrollWidth <= innerWidth), 'landing page fits the viewport');
+    }
+  });
+
   await flow('Maria: fix by hand, re-check, notify, then the corrected text', async () => { await fresh(); await open('Maria Gomez', 'booking');
     ok(await page.locator('[data-fix] [data-act="fix-open"]').count() === 1, 'proposed fix offered');
     await click('details.byhand > summary'); const v = await page.inputValue('#fix-dt'); await page.fill('#fix-dt', v.replace(/T\d\d:\d\d/, 'T10:00')); await click('#fixform button');
