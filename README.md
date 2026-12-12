@@ -15,7 +15,13 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.web:app --reload
 ```
 
-Open [localhost:8000](http://localhost:8000) and select **Open sandbox workspace**. The sandbox uses simulated calls and records and requires no provider credentials.
+Open [localhost:8000](http://localhost:8000) and select **Open the sandbox**. The sandbox uses simulated calls and records and requires no provider credentials.
+
+## Booking audit
+
+Owners and operators can download a **Redacted exceptions CSV** from a client report. For an authorized export,
+follow the [read-only replay instructions](PRIVATE_RELEASE.md#run-a-booking-audit). The full replay JSON contains
+private provider data. Keep it separate from the action list.
 
 ## Test
 
@@ -23,7 +29,7 @@ Open [localhost:8000](http://localhost:8000) and select **Open sandbox workspace
 python -m unittest discover -s tests -v
 ```
 
-Set `LIGND_TEST_PG` to a disposable PostgreSQL database to run the same suite (538 tests) against PostgreSQL.
+Set `LIGND_TEST_PG` to a disposable PostgreSQL database to run the same suite (551 tests) against PostgreSQL.
 
 ## Guides
 

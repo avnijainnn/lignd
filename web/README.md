@@ -16,6 +16,8 @@ These three files are already inlined in `index.html`; they are kept here for ed
 
 ## Tests
 
-    cd web/tests && node workflows.test.js     # needs Playwright + Chromium
+    node tests/workflows.test.js 1360 900
+    node tests/workflows.test.js 390 844
 
-Runs every workflow end to end through real clicks (242 checks), at desktop and phone sizes.
+Run these commands from `web/` with Playwright and Chromium installed. Each run checks the website and demo
+offer, then exercises the workflows through real clicks. A failed assertion produces a nonzero exit code.
